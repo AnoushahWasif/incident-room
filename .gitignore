@@ -12,6 +12,10 @@ node_modules/
 dist/
 playwright-report/
 test-results/
+web/screenshots/
+*.tsbuildinfo
+# Built from web/, never committed
+src/IncidentRoom.Web/wwwroot/
 
 # Local settings and secrets: never committed
 .env

@@ -69,9 +69,10 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
     {
         await using var app = await TestApp.StartAsync(postgres);
 
-        // The live connection has its own tests, in LiveTests.
+        // The live connection and the page have their own tests, in LiveTests and PageTests.
         var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => !e.RoutePattern.RawText!.StartsWith(LiveHub.Path, StringComparison.Ordinal))
+            .Where(e => !e.RoutePattern.RawText!.StartsWith(LiveHub.Path, StringComparison.Ordinal)
+                && e.RoutePattern.RawText != "{*path:nonfile}")
             .Select(e => $"{Assert.Single(e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)} /{e.RoutePattern.RawText!.Trim('/')}");
 
         Assert.Equal(Rows.Select(r => r.Endpoint).Append("POST /api/session").Order(), endpoints.Order());
