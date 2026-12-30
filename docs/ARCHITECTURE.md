@@ -1,6 +1,6 @@
 # Architecture
 
-Status: step 6 of 8 (see the plan below).
+Status: step 7 of 8 (see the plan below).
 
 ## What it is
 
@@ -44,9 +44,9 @@ A live message is only ever a shortcut. The numbered events in the database are 
 
 | Decision | Why | Cost |
 |---|---|---|
-| Numbered events, with catch-up by number | The browser can tell by itself that it missed something | Changes to one incident are saved one at a time |
+| Numbered events, with catch-up by number | The browser can tell by itself that it missed something | Changes to one incident are saved one at a time. They wait in memory, so they don't hold database connections meanwhile |
 | Changes over HTTP, SignalR only for sending out | Normal status codes, retries and security checks | Two channels |
-| PostgreSQL NOTIFY between server copies | No Redis to run | Messages can be lost, so each copy also looks for itself every 10 seconds. PostgreSQL commits transactions that notify one at a time, across all incidents; step 7 measures that |
+| PostgreSQL NOTIFY between server copies | No Redis to run | Messages can be lost, so each copy also looks for itself every 10 seconds. PostgreSQL commits transactions that notify one at a time, across all incidents, which costs about a third of the top speed ([measured](MEASUREMENTS.md)) |
 | Two people editing the same thing: the second is told and shown the new value | Nobody's change disappears silently | One extra step for the second person. Each task and the severity remember the number of the event that last changed them, and a change says which number it was based on |
 | A change that got no answer is sent again by itself, with the same id | The server may have saved it just before going silent | None: a repeat is recognised |
 | Access is checked again when sending, not only when connecting | Someone removed from an incident stops getting updates while still connected | The members are read with the events, once per batch |
@@ -73,6 +73,8 @@ A stolen copy of the database holds the keys that sign the session cookie, so it
 Not covered: a responder can still copy what they see somewhere else.
 
 ## What gets measured
+
+The results are in [MEASUREMENTS.md](MEASUREMENTS.md).
 
 - **Missed or repeated updates:** many simulated people make changes while connections are cut and a server copy is killed. At the end every screen must match the database. Target 0, with the number of changes published. The same test runs with catch-up switched off, to prove it can find a miss.
 - **Speed:** time from one person's click to another person's screen, middle and slowest 5%, with 10, 100 and 500 connected.

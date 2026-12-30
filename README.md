@@ -22,6 +22,16 @@ Showing changes live is the easy half. The hard half is what happens when wifi d
 
 The tests run against a real PostgreSQL in [GitHub Actions](https://github.com/AnoushahWasif/incident-room/actions), or locally with the .NET 10 SDK and Docker (`dotnet test`) and Node 22 (`npm test` in `web/`). In CI, two people also use the real page in two browsers, one of them on a connection that drops.
 
+## Results
+
+Measured in CI with two or three real copies of the server ([how, and what it doesn't show](docs/MEASUREMENTS.md)):
+
+- **0 updates missed** by 100 people during 1,400 changes, while 285 connections were cut and one server was killed mid-burst. With catching up switched off, the same test finds 5,308 misses.
+- **12 ms** from one person's change to another's screen with 500 people connected (middle; 95% arrive within 20 ms). That's on one machine, without a real network.
+- **0 updates** reached any of 50 people after they were removed.
+
+The measurements also found a real problem: one very busy incident could use up the database connections of all the others. That's fixed.
+
 ## Built with
 
 C# on .NET 10, ASP.NET Core with SignalR, and PostgreSQL 18 with plain SQL. The page is React and TypeScript, built with Vite.

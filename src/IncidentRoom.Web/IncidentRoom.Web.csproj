@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="IncidentRoom.Tests" />
+    <InternalsVisibleTo Include="IncidentRoom.Load" />
   </ItemGroup>
 
 </Project>

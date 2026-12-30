@@ -19,8 +19,13 @@ if (args is ["migrate"])
     return 0;
 }
 
-var database = Required("ConnectionStrings:App");
-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
+var database = new NpgsqlConnectionStringBuilder(Required("ConnectionStrings:App"));
+if (!database.ContainsKey("Maximum Pool Size"))
+{
+    // Two copies of the server then fit in PostgreSQL's usual 100. Beyond this, requests wait for a free connection.
+    database.MaxPoolSize = 40;
+}
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database.ConnectionString));
 builder.Services.AddSingleton<IncidentStore>();
 builder.Services.AddSingleton<Users>();
 builder.Services.AddSingleton<LiveFeed>();
@@ -28,7 +33,7 @@ builder.Services.AddHostedService<ChangeListener>();
 // Browsers only ask to join and leave, which takes a few hundred bytes.
 builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 4096);
 builder.Services.AddProblemDetails();
-builder.Services.AddSecurity();
+builder.Services.AddSecurity(builder.Configuration);
 // Nothing this API takes is larger.
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
 
