@@ -23,6 +23,7 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
 builder.Services.AddSingleton<IncidentStore>();
 builder.Services.AddSingleton<Users>();
 builder.Services.AddSingleton<LiveFeed>();
+builder.Services.AddHostedService<ChangeListener>();
 // Browsers only ask to join and leave, which takes a few hundred bytes.
 builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 4096);
 builder.Services.AddProblemDetails();
