@@ -73,7 +73,9 @@ function Room({ details, events, me, receive }: { details: Details; events: read
               </span>
               <span className="text-sm text-slate-700">{roles[member.role]}</span>
               {open && incident.myRole === 'lead' && member.userId !== me.id && (
-                <ChangeButton label={`Remove ${member.name}`} text="Remove" path={`/incidents/${id}/members/${member.userId}/remove`} receive={receive} />
+                <div className="ml-auto">
+                  <ChangeButton label={`Remove ${member.name}`} text="Remove" path={`/incidents/${id}/members/${member.userId}/remove`} receive={receive} />
+                </div>
               )}
             </li>
           ))}
