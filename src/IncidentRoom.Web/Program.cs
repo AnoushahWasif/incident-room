@@ -25,10 +25,10 @@ builder.Services.AddSecurity();
 // Nothing this API takes is larger.
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
 
+await using var app = builder.Build();
 if (args is ["add-user", ..])
 {
-    await using var services = builder.Services.BuildServiceProvider();
-    return await AddUserCommand.RunAsync(services, args, Console.In, Console.Out, CancellationToken.None);
+    return await AddUserCommand.RunAsync(app.Services, args, Console.In, Console.Out, CancellationToken.None);
 }
 
 if (!Uri.TryCreate(Required("App:PublicUrl"), UriKind.Absolute, out var publicUrl) || publicUrl.Scheme != Uri.UriSchemeHttps)
@@ -36,7 +36,6 @@ if (!Uri.TryCreate(Required("App:PublicUrl"), UriKind.Absolute, out var publicUr
     throw new InvalidOperationException("App:PublicUrl must be the https address people open the app at.");
 }
 
-var app = builder.Build();
 app.UseExceptionHandler();
 app.UseHsts();
 app.UseStatusCodePages();
