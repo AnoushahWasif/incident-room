@@ -8,6 +8,14 @@ Showing changes live is the easy half. The hard half is what happens when wifi d
 
 **Status: just started.** There is no app to run yet. What works is listed below, and the plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plan).
 
+## What works
+
+- **Numbered events.** Each incident's events run 1, 2, 3 with none missing, however many people write at once and whatever fails halfway.
+- **Safe retries.** The same change sent twice is saved once, and the sender gets the same answer both times.
+- **A timeline the app can't rewrite.** The app's database login can add events, but can't change or delete them, or choose their number or time. The database's owner still could.
+
+The tests run against a real PostgreSQL in [GitHub Actions](https://github.com/AnoushahWasif/incident-room/actions), or locally with the .NET 10 SDK and Docker: `dotnet test`.
+
 ## Built with
 
 C# on .NET 10 and PostgreSQL 18. ASP.NET Core with SignalR and a React app come in later steps.
