@@ -278,6 +278,23 @@ test('someone else’s change while editing is shown, and what was typed is kept
   expect(calls.at(-1)?.body).toMatchObject({ title: 'Call my bank', basedOn: 3 });
 });
 
+test('saving over someone else’s change can fail too, and saving the same thing just closes', async () => {
+  const calls = fakeApi({ ...withTask, 'POST /incidents/i1/tasks/t1': { status: 429 } });
+  const connection = live(2);
+  const user = open('/incidents/i1');
+  await user.click(await screen.findByRole('button', { name: 'Edit Call the bank' }));
+  await connection.push(event(3, 'task.changed', { taskId: 't1', title: 'Call every bank', assigneeId: null, done: false }, 'u2'));
+
+  await user.click(await screen.findByRole('button', { name: 'Save mine instead' }));
+  expect(await screen.findByText('That’s a lot at once. Wait a minute and try again.')).toBeInTheDocument();
+  await user.clear(screen.getByLabelText('Task'));
+  await user.type(screen.getByLabelText('Task'), 'Call every bank ');
+  await user.click(screen.getByRole('button', { name: 'Save mine instead' }));
+
+  await waitFor(() => expect(screen.queryByLabelText('Task')).not.toBeInTheDocument());
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+});
+
 test('losing the race fetches what the other person did', async () => {
   let raced = false;
   const calls = fakeApi({

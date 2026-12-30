@@ -99,8 +99,10 @@ function EditTaskForm({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    const mine = { ...wanted(now), title: title.trim(), assigneeId: assignee === '' ? null : assignee };
+    const alreadySo = mine.title === now.title && mine.assigneeId === now.assigneeId;
     // The notice below has shown what it says now, so saving over it is a decision and not an accident.
-    if (await send(path, { ...wanted(now), title, assigneeId: assignee === '' ? null : assignee })) {
+    if (alreadySo || (await send(path, mine))) {
       onClose();
     }
   }
@@ -112,16 +114,15 @@ function EditTaskForm({
         <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={inputClass} />
       </label>
       <AssigneeSelect value={assignee} onChange={setAssignee} members={members} />
-      {overtaken ? (
+      {overtaken && (
         <div role="alert" className="rounded border border-amber-600 bg-amber-50 p-3 text-amber-950">
           <p>{nameOf(now.changedBy)} changed this while you were editing. It now says:</p>
           <p className="mt-1 font-medium break-words">
             {now.title} · {now.assigneeId === null ? 'nobody on it' : nameOf(now.assigneeId)} · {now.done ? 'done' : 'not done'}
           </p>
         </div>
-      ) : (
-        <Problem text={problem} />
       )}
+      <Problem text={problem} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className={buttonClass.main}>
           {overtaken ? 'Save mine instead' : 'Save task'}
