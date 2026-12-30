@@ -1,0 +1,18 @@
+# Only what the build needs: no secrets and no local builds.
+.git
+.github
+.vs
+.vscode
+.idea
+.env
+**/bin
+**/obj
+**/node_modules
+**/TestResults
+web/playwright-report
+web/test-results
+web/screenshots
+src/IncidentRoom.Web/wwwroot
+tests
+tools
+docs
