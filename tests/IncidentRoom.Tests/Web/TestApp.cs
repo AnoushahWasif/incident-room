@@ -17,6 +17,16 @@ public sealed class TestApp(TestDatabase db) : WebApplicationFactory<Program>
     public const string Origin = "https://room.example.test";
     public const string Password = "violet tractor under nine moons";
 
+    /// <summary>What the page's build would leave, in miniature.</summary>
+    private static readonly Lazy<string> PageFolder = new(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory("incident-room-page-").FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "assets"));
+        File.WriteAllText(Path.Combine(folder, "index.html"), "<!doctype html><title>Incident room</title>");
+        File.WriteAllText(Path.Combine(folder, "assets", "index-abc123.js"), "export {};");
+        return folder;
+    });
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static async Task<TestApp> StartAsync(PostgresFixture postgres) =>
@@ -25,6 +35,7 @@ public sealed class TestApp(TestDatabase db) : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        builder.UseWebRoot(PageFolder.Value);
         builder.UseSetting("App:PublicUrl", Origin);
         builder.UseSetting("ConnectionStrings:App", db.AppConnectionString);
     }

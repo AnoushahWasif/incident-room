@@ -54,4 +54,8 @@ public sealed record IncidentMember(Guid UserId, string Name, string Email, stri
 public sealed record LiveSlice(
     int LastEvent, IReadOnlyList<IncidentEvent> Events, IReadOnlyDictionary<Guid, int> SessionVersions);
 
-public sealed record IncidentDetails(IncidentSummary Incident, IReadOnlyList<IncidentMember> Members);
+public sealed record Person(Guid Id, string Name);
+
+/// <param name="People">Everyone the timeline mentions, also people who are no longer on the incident.</param>
+public sealed record IncidentDetails(
+    IncidentSummary Incident, IReadOnlyList<IncidentMember> Members, IReadOnlyList<Person> People);

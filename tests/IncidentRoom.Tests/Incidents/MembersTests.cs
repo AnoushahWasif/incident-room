@@ -60,6 +60,20 @@ public sealed class MembersTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TheTimelineStillNamesSomeoneWhoWasRemoved()
+    {
+        await using var room = await Room.CreateAsync(postgres);
+        var id = await room.OpenIncidentAsync();
+        var (lead, other) = (room.Users[0], room.Users[1]);
+        await room.Store.RemoveMemberAsync(id, Guid.NewGuid(), lead, other, Ct);
+
+        var details = await room.Store.GetAsync(id, lead, Ct);
+
+        Assert.Equal(lead, Assert.Single(details!.Members).UserId);
+        Assert.Equal(new[] { lead, other }.Order(), details.People.Select(p => p.Id).Order());
+    }
+
+    [Fact]
     public async Task AClosedIncidentTakesNoMoreChangesButClosingAgainIsARepeat()
     {
         await using var room = await Room.CreateAsync(postgres);

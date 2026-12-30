@@ -3,6 +3,7 @@ using IncidentRoom.Core.Incidents;
 using IncidentRoom.Web.Accounts;
 using IncidentRoom.Web.Incidents;
 using IncidentRoom.Web.Live;
+using IncidentRoom.Web.Page;
 using IncidentRoom.Web.Security;
 using Microsoft.AspNetCore.Http.Connections;
 using Npgsql;
@@ -42,9 +43,11 @@ if (!Uri.TryCreate(Required("App:PublicUrl"), UriKind.Absolute, out var publicUr
     throw new InvalidOperationException("App:PublicUrl must be the https address people open the app at.");
 }
 
+app.UseSafeHeaders();
 app.UseExceptionHandler();
 app.UseHsts();
 app.UseStatusCodePages();
+app.UsePageFiles();
 app.UseSameOriginChanges(publicUrl);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -59,6 +62,7 @@ app.MapHub<LiveHub>(LiveHub.Path, options =>
     // The cookie is only checked on connecting, so the connection ends when the cookie does.
     options.CloseOnAuthenticationExpiration = true;
 });
+app.MapPage();
 
 await app.RunAsync();
 return 0;

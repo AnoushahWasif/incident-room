@@ -42,6 +42,7 @@ public sealed class IncidentApiTests(PostgresFixture postgres)
         Assert.Equal("Leaked key", details.GetProperty("incident").GetProperty("title").GetString());
         Assert.Equal("closed", details.GetProperty("incident").GetProperty("status").GetString());
         Assert.Equal(["ada", "ben"], details.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("name").GetString()));
+        Assert.Equal(["ada", "ben"], details.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         Assert.Equal(id, Assert.Single((await TestApp.JsonAsync(browser, "/api/incidents")).EnumerateArray()).GetProperty("id").GetGuid());
     }
 

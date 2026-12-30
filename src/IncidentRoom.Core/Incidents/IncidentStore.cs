@@ -131,7 +131,7 @@ public sealed class IncidentStore(NpgsqlDataSource db)
     public async Task<IncidentDetails?> GetAsync(Guid incidentId, Guid userId, CancellationToken cancellationToken)
     {
         await using var connection = await db.OpenConnectionAsync(cancellationToken);
-        // Both reads see the same moment, so the people listed are the ones there were at LastEvent.
+        // All three reads see the same moment, so the people listed are the ones there were at LastEvent.
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         IncidentSummary summary;
         await using (var command = new NpgsqlCommand(
@@ -159,7 +159,21 @@ public sealed class IncidentStore(NpgsqlDataSource db)
                     reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
             }
         }
-        return new IncidentDetails(summary, members);
+        var people = new List<Person>();
+        await using (var command = new NpgsqlCommand(
+            "SELECT id, display_name FROM users WHERE id IN (" +
+            "SELECT author_id FROM incident_events WHERE incident_id = $1 UNION " +
+            "SELECT (data->>'userId')::uuid FROM incident_events WHERE incident_id = $1 AND kind LIKE 'member.%') " +
+            "ORDER BY display_name, id", connection, transaction))
+        {
+            Add(command, incidentId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                people.Add(new Person(reader.GetGuid(0), reader.GetString(1)));
+            }
+        }
+        return new IncidentDetails(summary, members, people);
     }
 
     /// <summary>
