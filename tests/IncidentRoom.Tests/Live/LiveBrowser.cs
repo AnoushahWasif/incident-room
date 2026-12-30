@@ -7,17 +7,25 @@ using Microsoft.AspNetCore.SignalR.Client;
 
 namespace IncidentRoom.Tests.Live;
 
+/// <summary>Where a copy of the server is, for one signed-in person.</summary>
+internal sealed record ServerAddress(HttpClient Http, Func<HubConnection> Connect);
+
 /// <summary>
 /// Follows an incident the way the page will: shows an event only if it's the next number, and fetches when one is
 /// missing or after reconnecting.
 /// </summary>
-internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : IAsyncDisposable
+internal sealed class LiveBrowser(ServerAddress server, Guid incident) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _oneAtATime = new(1);
-    private readonly HttpClient _http = Http(app, cookie);
     private readonly List<int> _shown = [];
     private readonly List<int> _pushed = [];
+    private ServerAddress _server = server;
     private HubConnection? _connection;
+
+    public LiveBrowser(TestApp app, string cookie, Guid incident)
+        : this(new ServerAddress(Http(app, cookie), () => Connection(app, cookie)), incident)
+    {
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -83,7 +91,7 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
 
     public async Task<int?> ConnectAsync()
     {
-        var connection = _connection = Connection(app, cookie);
+        var connection = _connection = _server.Connect();
         connection.On<Guid, JsonElement[]>(LiveFeed.Events, async (id, events) =>
         {
             Assert.Equal(incident, id);
@@ -102,6 +110,14 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
             await ShowAsync([newest.Value]);
         }
         return newest;
+    }
+
+    /// <summary>What a load balancer does when a copy of the server is gone.</summary>
+    public async Task<int?> MoveToAsync(ServerAddress server)
+    {
+        await DropAsync();
+        _server = server;
+        return await ConnectAsync();
     }
 
     public async Task DropAsync() => await _connection!.DisposeAsync();
@@ -123,7 +139,6 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
         {
             await _connection.DisposeAsync();
         }
-        _http.Dispose();
         _oneAtATime.Dispose();
     }
 
@@ -141,7 +156,7 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
                 }
                 else if (number > last)
                 {
-                    foreach (var missed in await _http.GetFromJsonAsync<JsonElement[]>(
+                    foreach (var missed in await _server.Http.GetFromJsonAsync<JsonElement[]>(
                         TestApp.Url($"/api/incidents/{incident}/events?after={last}"), Ct) ?? [])
                     {
                         Show(missed.GetProperty("number").GetInt32());
