@@ -41,13 +41,28 @@ internal sealed class Room : IAsyncDisposable
         return new Room(db, ids);
     }
 
+    /// <summary>The first user is lead and the others are responders.</summary>
     public async Task<Guid> OpenIncidentAsync()
     {
         var id = Guid.CreateVersion7();
         var opened = await Store.OpenAsync(id, Users[0], "Laptop stolen from a car", 2, Ct);
-        Assert.Equal((AppendOutcome.Added, 1), (opened.Outcome, opened.Saved!.Number));
+        Assert.Equal((ChangeOutcome.Added, 1), (opened.Outcome, opened.Saved!.Number));
+        await using var app = await Db.OpenAsAppAsync();
+        foreach (var user in Users.Skip(1))
+        {
+            // Straight into the table, so the timeline still holds one event.
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO incident_members (incident_id, user_id, role) VALUES ($1, $2, 'responder')", app);
+            insert.Parameters.Add(new NpgsqlParameter { Value = id });
+            insert.Parameters.Add(new NpgsqlParameter { Value = user });
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
         return id;
     }
+
+    public async Task<IReadOnlyList<IncidentEvent>> ReadAsync(
+        Guid incident, int after, int limit, CancellationToken cancellationToken) =>
+        (await Store.ReadAfterAsync(incident, Users[0], after, limit, cancellationToken))!;
 
     public async ValueTask DisposeAsync() => await _source.DisposeAsync();
 }

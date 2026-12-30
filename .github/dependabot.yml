@@ -7,6 +7,12 @@ updates:
     # Wait a week before proposing a new release: hijacked packages are usually caught within days.
     cooldown:
       default-days: 7
+    ignore:
+      # These version with the runtime: 11.x goes with .NET 11, a planned move.
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:

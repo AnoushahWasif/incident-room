@@ -1,0 +1,57 @@
+using IncidentRoom.Core.Database;
+using IncidentRoom.Core.Incidents;
+using IncidentRoom.Web.Accounts;
+using IncidentRoom.Web.Incidents;
+using IncidentRoom.Web.Security;
+using Npgsql;
+
+var builder = WebApplication.CreateBuilder(args);
+
+if (args is ["migrate"])
+{
+    await using var connection = new NpgsqlConnection(Required("ConnectionStrings:Migrator"));
+    await connection.OpenAsync();
+    var applied = await MigrationRunner.ApplyAsync(connection, MigrationScripts.Embedded(), CancellationToken.None);
+    Console.WriteLine(applied.Count == 0 ? "Up to date." : $"Applied {string.Join(", ", applied.Select(m => m.FileName))}.");
+    return 0;
+}
+
+var database = Required("ConnectionStrings:App");
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
+builder.Services.AddSingleton<IncidentStore>();
+builder.Services.AddSingleton<Users>();
+builder.Services.AddProblemDetails();
+builder.Services.AddSecurity();
+// Nothing this API takes is larger.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
+
+await using var app = builder.Build();
+if (args is ["add-user", ..])
+{
+    return await AddUserCommand.RunAsync(app.Services, args, Console.In, Console.Out, CancellationToken.None);
+}
+
+if (!Uri.TryCreate(Required("App:PublicUrl"), UriKind.Absolute, out var publicUrl) || publicUrl.Scheme != Uri.UriSchemeHttps)
+{
+    throw new InvalidOperationException("App:PublicUrl must be the https address people open the app at.");
+}
+
+app.UseExceptionHandler();
+app.UseHsts();
+app.UseStatusCodePages();
+app.UseSameOriginChanges(publicUrl);
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapGet("/health/live", () => Results.Ok()).AllowAnonymous();
+app.MapSessionEndpoints();
+app.MapIncidentEndpoints();
+
+await app.RunAsync();
+return 0;
+
+string Required(string name) =>
+    builder.Configuration[name] is { Length: > 0 } value
+        ? value
+        : throw new InvalidOperationException($"{name} isn't set.");

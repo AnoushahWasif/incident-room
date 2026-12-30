@@ -21,7 +21,7 @@ public sealed class AppRoleTests(PostgresFixture postgres)
     [InlineData("ALTER TABLE incident_events DISABLE TRIGGER incident_events_number")]
     [InlineData("DROP TRIGGER incident_events_number ON incident_events")]
     [InlineData("CREATE TABLE extra (id int)")]
-    [InlineData("INSERT INTO schema_migrations (version, name, sha256) VALUES (2, 'x', 'x')")]
+    [InlineData("INSERT INTO schema_migrations (version, name, sha256) VALUES (99, 'x', 'x')")]
     public async Task TheTimelineCannotBeRewritten(string sql)
     {
         await using var room = await Room.CreateAsync(postgres);
@@ -62,11 +62,13 @@ public sealed class AppRoleTests(PostgresFixture postgres)
 
         string[] expected =
         [
+            "data_protection_keys: INSERT(created_at,friendly_name,id,xml)",
             "incident_events: INSERT(author_id,data,incident_id,kind,request_id)",
-            "incident_members: INSERT(incident_id,role,user_id)",
+            "incident_members: INSERT(incident_id,role,user_id) UPDATE(role)",
             "incidents: INSERT(id,severity,title) UPDATE(severity,status,title)",
             "schema_migrations: nothing",
-            "users: INSERT(created_at,display_name,email,id)",
+            "users: INSERT(created_at,disabled_at,display_name,email,id,locked_until,password_hash,session_version,sign_in_tries) " +
+                "UPDATE(disabled_at,locked_until,password_hash,session_version,sign_in_tries)",
         ];
         Assert.Equal(expected, actual);
     }
