@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using IncidentRoom.Web.Accounts;
+using IncidentRoom.Web.Live;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -73,7 +74,7 @@ internal static class SecuritySetup
             key, _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) });
 
     /// <summary>
-    /// Refuses a change that comes from another website. Browsers put the page's own address in the Origin header and
+    /// Refuses a change, or a live connection, that comes from another website. Browsers put the page's own address in the Origin header and
     /// a page can't alter it. Something that isn't a browser can, but it doesn't have the person's cookie.
     /// </summary>
     public static IApplicationBuilder UseSameOriginChanges(this IApplicationBuilder app, Uri publicUrl)
@@ -82,11 +83,14 @@ internal static class SecuritySetup
         return app.Use(async (context, next) =>
         {
             var method = context.Request.Method;
-            if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)
+            // A live connection starts as a GET, and browsers let any website open one with the person's cookie.
+            var checkedHere = (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method))
+                || context.Request.Path.StartsWithSegments(LiveHub.Path);
+            if (checkedHere
                 && !string.Equals(context.Request.Headers.Origin, expected, StringComparison.OrdinalIgnoreCase))
             {
                 await Results.Problem(statusCode: StatusCodes.Status400BadRequest,
-                    title: "This change didn't come from the app's own page").ExecuteAsync(context);
+                    title: "This didn't come from the app's own page").ExecuteAsync(context);
                 return;
             }
             await next(context);
