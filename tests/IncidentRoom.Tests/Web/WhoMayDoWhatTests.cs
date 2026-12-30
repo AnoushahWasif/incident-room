@@ -23,6 +23,9 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
         new("GET /api/incidents/{id:guid}",                          401, 401, 404, 200, 200, 200),
         new("GET /api/incidents/{id:guid}/events",                   401, 401, 404, 200, 200, 200),
         new("POST /api/incidents/{id:guid}/notes",                   401, 401, 404, 403, 200, 200),
+        new("POST /api/incidents/{id:guid}/tasks",                   401, 401, 404, 403, 200, 200),
+        new("POST /api/incidents/{id:guid}/tasks/{taskId:guid}",     401, 401, 404, 403, 200, 200),
+        new("POST /api/incidents/{id:guid}/severity",                401, 401, 404, 403, 403, 200),
         new("POST /api/incidents/{id:guid}/members",                 401, 401, 404, 403, 403, 200),
         new("POST /api/incidents/{id:guid}/members/{userId:guid}/remove", 401, 401, 404, 403, 403, 200),
         new("POST /api/incidents/{id:guid}/close",                   401, 401, 404, 403, 403, 200),
@@ -50,13 +53,15 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
         var incident = await app.OpenIncidentAsync(
             ids["lead"], (ids["responder"], Roles.Responder), (ids["viewer"], Roles.Viewer), (ids["disabled"], Roles.Lead),
             (ids["extra"], Roles.Viewer));
+        var task = await app.Services.GetRequiredService<IncidentStore>().AddTaskAsync(
+            incident, Guid.NewGuid(), ids["lead"], "Call the bank", null, Ct);
         using var browser = who == "nobody" ? app.Browser() : await app.SignedInAsync(who);
         await app.SqlAsync("UPDATE users SET disabled_at = now() WHERE display_name = 'disabled'");
 
         var actual = new List<string>();
         foreach (var row in Rows)
         {
-            using var request = Request(row.Endpoint, incident, ids["extra"]);
+            using var request = Request(row.Endpoint, incident, ids["extra"], task.Saved!);
             using var response = await browser.SendAsync(request, Ct);
             actual.Add($"{row.Endpoint} {(int)response.StatusCode}");
         }
@@ -88,11 +93,12 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
         _ => row.Lead,
     };
 
-    private static HttpRequestMessage Request(string endpoint, Guid incident, Guid member)
+    private static HttpRequestMessage Request(string endpoint, Guid incident, Guid member, IncidentEvent task)
     {
         var (method, route) = (endpoint.Split(' ')[0], endpoint.Split(' ')[1]);
         var request = new HttpRequestMessage(new HttpMethod(method), TestApp.Url(route
             .Replace("{id:guid}", incident.ToString(), StringComparison.Ordinal)
+            .Replace("{taskId:guid}", task.RequestId.ToString(), StringComparison.Ordinal)
             .Replace("{userId:guid}", member.ToString(), StringComparison.Ordinal)));
         if (method == "POST")
         {
@@ -106,6 +112,9 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
                 text = "A note",
                 email = TestApp.EmailOf("newcomer"),
                 role = Roles.Viewer,
+                done = true,
+                // The severity was set by the first event, and the task by the one that added it.
+                basedOn = endpoint.EndsWith("severity", StringComparison.Ordinal) ? 1 : task.Number,
             });
         }
         return request;
