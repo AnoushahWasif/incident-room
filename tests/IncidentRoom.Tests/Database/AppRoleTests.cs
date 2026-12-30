@@ -65,8 +65,9 @@ public sealed class AppRoleTests(PostgresFixture postgres)
             "data_protection_keys: INSERT(created_at,friendly_name,id,xml)",
             "incident_events: INSERT(author_id,data,incident_id,kind,request_id)",
             "incident_members: INSERT(incident_id,role,user_id) UPDATE(role)",
-            "incidents: INSERT(id,severity,title) UPDATE(severity,status,title)",
+            "incidents: INSERT(id,severity,title) UPDATE(severity,severity_changed_at,status,title)",
             "schema_migrations: nothing",
+            "tasks: INSERT(assignee_id,changed_at,id,incident_id,title) UPDATE(assignee_id,changed_at,done,title)",
             "users: INSERT(created_at,disabled_at,display_name,email,id,locked_until,password_hash,session_version,sign_in_tries) " +
                 "UPDATE(disabled_at,locked_until,password_hash,session_version,sign_in_tries)",
         ];

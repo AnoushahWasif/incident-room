@@ -33,11 +33,14 @@ export interface IncidentEvent {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** When someone else changed the same thing first: the number of the event that did it. */
+  readonly changedAt: number | undefined;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, changedAt?: number) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.changedAt = changedAt;
   }
 }
 
@@ -57,7 +60,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? null : JSON.stringify(body),
   });
   if (!response.ok) {
-    const problem = (await response.json().catch(() => ({}))) as { title?: string; detail?: string; errors?: Record<string, string[]> };
+    const problem = (await response.json().catch(() => ({}))) as { title?: string; detail?: string; errors?: Record<string, string[]>; changedAt?: number };
     const isSignIn = method === 'POST' && path === '/session';
     if (response.status === 401 && !isSignIn) {
       signedOutListeners.forEach((listener) => listener());
@@ -66,6 +69,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(
       response.status,
       message ?? Object.values(problem.errors ?? {})[0]?.[0] ?? problem.detail ?? problem.title ?? `The server answered ${String(response.status)}.`,
+      problem.changedAt,
     );
   }
   return (response.status === 204 ? undefined : await response.json()) as T;

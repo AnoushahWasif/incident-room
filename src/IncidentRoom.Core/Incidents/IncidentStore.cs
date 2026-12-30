@@ -15,8 +15,15 @@ public sealed class IncidentStore(NpgsqlDataSource db)
     private const string Columns = "incident_id, number, request_id, author_id, kind, data::text, at";
     private const string SummaryColumns = "i.id, i.title, i.severity, i.status, i.last_event, i.opened_at, m.role";
 
-    private delegate Task<ChangeOutcome> Apply(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken);
+    /// <summary>Makes the change itself. Anything but Added undoes it all.</summary>
+    /// <param name="number">The number the event will get.</param>
+    private delegate Task<Applied> Apply(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, int number, CancellationToken cancellationToken);
+
+    private readonly record struct Applied(ChangeOutcome Outcome, int? ChangedAt = null)
+    {
+        public static implicit operator Applied(ChangeOutcome outcome) => new(outcome);
+    }
 
     /// <summary>
     /// Opens an incident with its author as lead. The caller picks the id, which doubles as the request id, so
@@ -50,7 +57,7 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         Guid incidentId, Guid requestId, Guid authorId, CancellationToken cancellationToken) =>
         ChangeAsync(
             incidentId, new EventDraft(requestId, authorId, EventKinds.Closed, "{}"), Roles.Lead,
-            async (connection, transaction, ct) =>
+            async (connection, transaction, number, ct) =>
             {
                 await ExecuteAsync(
                     connection, transaction, "UPDATE incidents SET status = 'closed' WHERE id = $1", ct, incidentId);
@@ -65,7 +72,7 @@ public sealed class IncidentStore(NpgsqlDataSource db)
             incidentId,
             new EventDraft(requestId, authorId, EventKinds.MemberSet, JsonSerializer.Serialize(new { userId, role })),
             Roles.Lead,
-            async (connection, transaction, ct) =>
+            async (connection, transaction, number, ct) =>
             {
                 if (await ScalarAsync(connection, transaction, "SELECT 1 FROM users WHERE id = $1", ct, userId) is null)
                 {
@@ -94,7 +101,7 @@ public sealed class IncidentStore(NpgsqlDataSource db)
             incidentId,
             new EventDraft(requestId, authorId, EventKinds.MemberRemoved, JsonSerializer.Serialize(new { userId })),
             Roles.Lead,
-            async (connection, transaction, ct) =>
+            async (connection, transaction, number, ct) =>
             {
                 var before = await RoleAsync(connection, transaction, incidentId, userId, ct);
                 if (before is null)
@@ -107,9 +114,119 @@ public sealed class IncidentStore(NpgsqlDataSource db)
                 }
                 await ExecuteAsync(connection, transaction,
                     "DELETE FROM incident_members WHERE incident_id = $1 AND user_id = $2", ct, incidentId, userId);
+                // Or the task would look taken care of when nobody is on it.
+                await ExecuteAsync(connection, transaction,
+                    "UPDATE tasks SET assignee_id = NULL, changed_at = $3 WHERE incident_id = $1 AND assignee_id = $2",
+                    ct, incidentId, userId, number);
                 return ChangeOutcome.Added;
             },
             cancellationToken);
+
+    /// <param name="basedOn">The number of the event that set the severity the author was looking at.</param>
+    public Task<ChangeResult> SetSeverityAsync(
+        Guid incidentId, Guid requestId, Guid authorId, short severity, int basedOn, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            incidentId,
+            new EventDraft(requestId, authorId, EventKinds.SeverityChanged, JsonSerializer.Serialize(new { severity })),
+            Roles.Lead,
+            async (connection, transaction, number, ct) =>
+            {
+                await using var current = new NpgsqlCommand(
+                    "SELECT severity, severity_changed_at FROM incidents WHERE id = $1", connection, transaction);
+                Add(current, incidentId);
+                await using (var reader = await current.ExecuteReaderAsync(ct))
+                {
+                    await reader.ReadAsync(ct);
+                    if (reader.GetInt16(0) == severity)
+                    {
+                        return ChangeOutcome.NothingToChange;
+                    }
+                    if (reader.GetInt32(1) != basedOn)
+                    {
+                        return new Applied(ChangeOutcome.ChangedMeanwhile, reader.GetInt32(1));
+                    }
+                }
+                await ExecuteAsync(connection, transaction,
+                    "UPDATE incidents SET severity = $2, severity_changed_at = $3 WHERE id = $1",
+                    ct, incidentId, severity, number);
+                return ChangeOutcome.Added;
+            },
+            cancellationToken);
+
+    /// <summary>The request id becomes the task's id.</summary>
+    public Task<ChangeResult> AddTaskAsync(
+        Guid incidentId, Guid requestId, Guid authorId, string title, Guid? assigneeId, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            incidentId,
+            new EventDraft(requestId, authorId, EventKinds.TaskAdded,
+                JsonSerializer.Serialize(new { taskId = requestId, title, assigneeId })),
+            Roles.Responder,
+            async (connection, transaction, number, ct) =>
+            {
+                if (!await MayBeAssignedAsync(connection, transaction, incidentId, assigneeId, ct))
+                {
+                    return ChangeOutcome.CannotBeAssigned;
+                }
+                // The id is the sender's to choose, so it may be taken by a task on another incident.
+                return await ExecuteAsync(connection, transaction,
+                    "INSERT INTO tasks (id, incident_id, title, assignee_id, changed_at) VALUES ($1, $2, $3, $4, $5) " +
+                    "ON CONFLICT (id) DO NOTHING",
+                    ct, requestId, incidentId, title, OrNull(assigneeId), number) == 1
+                    ? ChangeOutcome.Added
+                    : ChangeOutcome.RequestIdReused;
+            },
+            cancellationToken);
+
+    /// <param name="basedOn">The number of the event that last changed the task the author was looking at.</param>
+    public Task<ChangeResult> ChangeTaskAsync(
+        Guid incidentId, Guid requestId, Guid authorId, Guid taskId, TaskState wanted, int basedOn,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(wanted);
+        return ChangeAsync(
+            incidentId,
+            new EventDraft(requestId, authorId, EventKinds.TaskChanged, JsonSerializer.Serialize(
+                new { taskId, title = wanted.Title, assigneeId = wanted.AssigneeId, done = wanted.Done })),
+            Roles.Responder,
+            async (connection, transaction, number, ct) =>
+            {
+                TaskState now;
+                int changedAt;
+                await using (var current = new NpgsqlCommand(
+                    "SELECT title, assignee_id, done, changed_at FROM tasks WHERE id = $1 AND incident_id = $2",
+                    connection, transaction))
+                {
+                    Add(current, taskId, incidentId);
+                    await using var reader = await current.ExecuteReaderAsync(ct);
+                    if (!await reader.ReadAsync(ct))
+                    {
+                        return ChangeOutcome.NoSuchTask;
+                    }
+                    now = new TaskState(
+                        reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetGuid(1), reader.GetBoolean(2));
+                    changedAt = reader.GetInt32(3);
+                }
+                // First, so that two people ticking the same task off aren't told they disagree.
+                if (now == wanted)
+                {
+                    return ChangeOutcome.NothingToChange;
+                }
+                if (changedAt != basedOn)
+                {
+                    return new Applied(ChangeOutcome.ChangedMeanwhile, changedAt);
+                }
+                if (wanted.AssigneeId != now.AssigneeId
+                    && !await MayBeAssignedAsync(connection, transaction, incidentId, wanted.AssigneeId, ct))
+                {
+                    return ChangeOutcome.CannotBeAssigned;
+                }
+                await ExecuteAsync(connection, transaction,
+                    "UPDATE tasks SET title = $2, assignee_id = $3, done = $4, changed_at = $5 WHERE id = $1",
+                    ct, taskId, wanted.Title, OrNull(wanted.AssigneeId), wanted.Done, number);
+                return ChangeOutcome.Added;
+            },
+            cancellationToken);
+    }
 
     /// <summary>The incidents someone is on: open ones first, then the worst, then the newest.</summary>
     public async Task<IReadOnlyList<IncidentSummary>> ListAsync(Guid userId, CancellationToken cancellationToken)
@@ -261,10 +378,18 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         string? neededRole, Apply? apply, CancellationToken cancellationToken)
     {
         // Locked before looking for an earlier copy of the request, or two copies arriving together would both find none.
-        if (await ScalarAsync(connection, transaction,
-            "SELECT status FROM incidents WHERE id = $1 FOR UPDATE", cancellationToken, incidentId) is not string status)
+        string status;
+        int number;
+        await using (var command = new NpgsqlCommand(
+            "SELECT status, last_event + 1 FROM incidents WHERE id = $1 FOR UPDATE", connection, transaction))
         {
-            return Refused(ChangeOutcome.NoSuchIncident);
+            Add(command, incidentId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                return Refused(ChangeOutcome.NoSuchIncident);
+            }
+            (status, number) = (reader.GetString(0), reader.GetInt32(1));
         }
         if (neededRole is not null)
         {
@@ -287,10 +412,13 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         {
             return Refused(ChangeOutcome.IncidentClosed);
         }
-        if (apply is not null
-            && await apply(connection, transaction, cancellationToken) is var outcome and not ChangeOutcome.Added)
+        if (apply is not null)
         {
-            return Refused(outcome);
+            var applied = await apply(connection, transaction, number, cancellationToken);
+            if (applied.Outcome != ChangeOutcome.Added)
+            {
+                return new ChangeResult(applied.Outcome, null, applied.ChangedAt);
+            }
         }
 
         IncidentEvent saved;
@@ -333,6 +461,15 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         CancellationToken cancellationToken) =>
         (string?)await ScalarAsync(connection, transaction,
             "SELECT role FROM incident_members WHERE incident_id = $1 AND user_id = $2", cancellationToken, incidentId, userId);
+
+    private static async Task<bool> MayBeAssignedAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid incidentId, Guid? assigneeId,
+        CancellationToken cancellationToken) =>
+        assigneeId is not { } id
+        || (await RoleAsync(connection, transaction, incidentId, id, cancellationToken) is { } role
+            && Roles.Covers(role, Roles.Responder));
+
+    private static object OrNull(Guid? id) => id is { } value ? value : DBNull.Value;
 
     private static async Task<bool> IsOnlyLeadAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Guid incidentId, CancellationToken cancellationToken) =>

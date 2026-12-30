@@ -16,6 +16,9 @@ public static class EventKinds
     public const string Note = "note.added";
     public const string MemberSet = "member.set";
     public const string MemberRemoved = "member.removed";
+    public const string SeverityChanged = "severity.changed";
+    public const string TaskAdded = "task.added";
+    public const string TaskChanged = "task.changed";
 }
 
 public enum ChangeOutcome
@@ -33,6 +36,13 @@ public enum ChangeOutcome
     RoleTooLow,
     IncidentClosed,
     NoSuchUser,
+    NoSuchTask,
+
+    /// <summary>Tasks can only go to someone who may work on the incident.</summary>
+    CannotBeAssigned,
+
+    /// <summary>Someone else changed it after the author last saw it.</summary>
+    ChangedMeanwhile,
 
     /// <summary>It's already the way the change would make it.</summary>
     NothingToChange,
@@ -42,7 +52,11 @@ public enum ChangeOutcome
 }
 
 /// <param name="Saved">Set when the outcome is Added or Repeated.</param>
-public sealed record ChangeResult(ChangeOutcome Outcome, IncidentEvent? Saved);
+/// <param name="ChangedAt">Set when the outcome is ChangedMeanwhile: the number of the event that got there first.</param>
+public sealed record ChangeResult(ChangeOutcome Outcome, IncidentEvent? Saved, int? ChangedAt = null);
+
+/// <summary>What a task should become.</summary>
+public sealed record TaskState(string Title, Guid? AssigneeId, bool Done);
 
 public sealed record IncidentSummary(
     Guid Id, string Title, short Severity, string Status, int LastEvent, DateTimeOffset OpenedAt, string MyRole);

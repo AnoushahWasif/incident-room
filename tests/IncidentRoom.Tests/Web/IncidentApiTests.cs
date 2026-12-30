@@ -73,6 +73,12 @@ public sealed class IncidentApiTests(PostgresFixture postgres)
             (incident + "/members", new { requestId, email = "a\0@example.test", role = "viewer" }),
             (incident + "/members", new { requestId, email = TestApp.EmailOf("ada"), role = "owner" }),
             (incident + "/close", new { }),
+            (incident + "/severity", new { requestId, severity = 5, basedOn = 1 }),
+            (incident + "/severity", new { requestId, severity = 2 }),
+            (incident + "/tasks", new { requestId, title = "" }),
+            (incident + "/tasks", new { requestId, title = "x", assigneeId = Guid.NewGuid() }),
+            (incident + $"/tasks/{Guid.NewGuid()}", new { requestId, title = "x", basedOn = 1 }),
+            (incident + $"/tasks/{Guid.NewGuid()}", new { requestId, title = "x", done = true }),
         ];
         foreach (var (path, body) in bad)
         {

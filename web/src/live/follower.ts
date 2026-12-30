@@ -83,6 +83,11 @@ export class Follower {
     });
   }
 
+  /** For when something says there is an event up to this number, without having it at hand. */
+  catchUpTo(number: number): Promise<void> {
+    return this.inTurn(() => this.fetchUpTo(number));
+  }
+
   private async keepConnected(run: Run): Promise<void> {
     for (let failures = 0; !run.stopped; failures++) {
       const wasLive = await this.oneConnection(run);

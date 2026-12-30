@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { fetchIncidents, messageFor, sendChange, type Incident } from '../api';
-import { Problem, Severity, Time, buttonClass, inputClass, severities } from '../ui';
+import { severities } from '../names';
+import { Problem, Severity, Time, buttonClass, inputClass } from '../ui';
 
 export function IncidentsPage() {
   const [incidents, setIncidents] = useState<Incident[] | null>(null);
