@@ -1,0 +1,24 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx
+
+# Frontend
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+# Local settings and secrets: never committed
+.env
+*.pem
+.certs/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
