@@ -6,23 +6,26 @@ When a laptop is stolen or a key leaks, a few people work on it at once. They ne
 
 Showing changes live is the easy half. The hard half is what happens when wifi drops, a server restarts, or two people press the button together. So every change is a numbered event in PostgreSQL. A browser that sees 42 after 40 knows it missed one and asks for it.
 
-**Status: just started.** There is no app to run yet. What works is listed below, and the plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plan).
+**Status: just started.** There is a server with an API, but no page to open yet, and nothing is live yet. What works is listed below, and the plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#plan).
 
 ## What works
 
 - **Numbered events.** Each incident's events run 1, 2, 3 with none missing, however many people write at once and whatever fails halfway.
 - **Safe retries.** The same change sent twice is saved once, and the sender gets the same answer both times.
+- **Roles per incident.** Viewers read, responders add notes, leads also add and remove people and close it. To anyone else the incident looks like it doesn't exist. Someone removed or disabled is shut out on their next request.
+- **Sign-in** with lockout, a session cookie scripts can't read, and changes accepted only from the app's own page.
 - **A timeline the app can't rewrite.** The app's database login can add events, but can't change or delete them, or choose their number or time. The database's owner still could.
 
 The tests run against a real PostgreSQL in [GitHub Actions](https://github.com/AnoushahWasif/incident-room/actions), or locally with the .NET 10 SDK and Docker: `dotnet test`.
 
 ## Built with
 
-C# on .NET 10 and PostgreSQL 18. ASP.NET Core with SignalR and a React app come in later steps.
+C# on .NET 10, ASP.NET Core and PostgreSQL 18, with plain SQL. SignalR and a React app come in later steps.
 
 ## Limits
 
 - All incidents are made up. Don't put real ones in.
+- Accounts are made with a command on the server (`add-user`). There's no sign-up, password reset or second factor.
 - No email, phone or chat alerts.
 
 ## License

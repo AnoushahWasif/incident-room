@@ -1,6 +1,6 @@
 # Architecture
 
-Status: step 1 of 8 (see the plan below).
+Status: step 2 of 8 (see the plan below).
 
 ## What it is
 
@@ -49,6 +49,8 @@ A live message is only ever a shortcut. The numbered events in the database are 
 | PostgreSQL NOTIFY between server copies | No Redis to run | Messages are small and can be lost, so catch-up also runs on a timer |
 | Two people editing the same thing: the second is told and shown the new value | Nobody's change disappears silently | One extra step for the second person |
 | Access is checked again when sending, not only when connecting | Someone removed from an incident stops getting updates while still connected | A check per send, kept cheap with a short cache |
+| The role is checked under the same lock as the change | Someone removed a moment ago can't slip one in | One more read per change |
+| Accounts are made by an operator command, with no sign-up page | Less to attack | Not self-service |
 | The app's database role can add events but not change or delete them | A mistake is corrected with a new event, so the record stays honest | The database owner still could |
 
 ## Threat model (STRIDE)
@@ -56,11 +58,14 @@ A live message is only ever a shortcut. The numbered events in the database are 
 | Threat | Example | Defence |
 |---|---|---|
 | Spoofing | Posting as someone else | The author comes from the session, never the request |
+| Spoofing | Guessing a password | Locked for 15 minutes after 5 wrong ones, counted before checking so guesses sent together count too. One answer for a wrong password, an unknown email and a disabled account |
 | Tampering | Rewriting the timeline after the fact | Append-only by database rights |
 | Repudiation | "I never closed that" | Every change is an event with who and when |
 | Information disclosure | Listening to an incident you aren't on, or were removed from | Membership checked on joining and on sending; unknown and forbidden give the same answer |
 | Denial of service | Thousands of connections or a flood of updates | Limits per person on connections, message size and rate |
-| Elevation of privilege | Another website opens a live connection with your cookie | Origin check on the connection, `SameSite` cookie, anti-forgery token on changes |
+| Elevation of privilege | Another website opens a live connection with your cookie | Origin check on the connection and on every change, `SameSite=Strict` cookie |
+
+A stolen copy of the database holds the keys that sign the session cookie, so it would let someone make a session until the keys are replaced.
 
 Not covered: a responder can still copy what they see somewhere else.
 
