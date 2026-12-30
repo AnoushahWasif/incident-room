@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using IncidentRoom.Core.Incidents;
 using IncidentRoom.Tests.Database;
+using IncidentRoom.Web.Live;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -68,7 +69,9 @@ public sealed class WhoMayDoWhatTests(PostgresFixture postgres)
     {
         await using var app = await TestApp.StartAsync(postgres);
 
+        // The live connection has its own tests, in LiveTests.
         var endpoints = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => !e.RoutePattern.RawText!.StartsWith(LiveHub.Path, StringComparison.Ordinal))
             .Select(e => $"{Assert.Single(e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)} /{e.RoutePattern.RawText!.Trim('/')}");
 
         Assert.Equal(Rows.Select(r => r.Endpoint).Append("POST /api/session").Order(), endpoints.Order());
