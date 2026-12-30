@@ -7,15 +7,18 @@ public sealed record IncidentEvent(
     Guid IncidentId, int Number, Guid RequestId, Guid AuthorId, string Kind, string Data, DateTimeOffset At);
 
 /// <param name="RequestId">Made up by the sender, and the same each time it sends this change.</param>
-public sealed record EventDraft(Guid RequestId, Guid AuthorId, string Kind, string Data);
+internal sealed record EventDraft(Guid RequestId, Guid AuthorId, string Kind, string Data);
 
 public static class EventKinds
 {
     public const string Opened = "incident.opened";
+    public const string Closed = "incident.closed";
     public const string Note = "note.added";
+    public const string MemberSet = "member.set";
+    public const string MemberRemoved = "member.removed";
 }
 
-public enum AppendOutcome
+public enum ChangeOutcome
 {
     Added,
 
@@ -24,8 +27,26 @@ public enum AppendOutcome
 
     /// <summary>The request id was used before for something else, so nothing was saved.</summary>
     RequestIdReused,
+
+    /// <summary>There is no such incident, or the author isn't on it. The two aren't told apart.</summary>
     NoSuchIncident,
+    RoleTooLow,
+    IncidentClosed,
+    NoSuchUser,
+
+    /// <summary>It's already the way the change would make it.</summary>
+    NothingToChange,
+
+    /// <summary>It would leave the incident without a lead.</summary>
+    LastLead,
 }
 
 /// <param name="Saved">Set when the outcome is Added or Repeated.</param>
-public sealed record AppendResult(AppendOutcome Outcome, IncidentEvent? Saved);
+public sealed record ChangeResult(ChangeOutcome Outcome, IncidentEvent? Saved);
+
+public sealed record IncidentSummary(
+    Guid Id, string Title, short Severity, string Status, int LastEvent, DateTimeOffset OpenedAt, string MyRole);
+
+public sealed record IncidentMember(Guid UserId, string Name, string Email, string Role);
+
+public sealed record IncidentDetails(IncidentSummary Incident, IReadOnlyList<IncidentMember> Members);
