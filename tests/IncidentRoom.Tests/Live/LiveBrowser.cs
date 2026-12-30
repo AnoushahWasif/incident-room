@@ -33,6 +33,17 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
         }
     }
 
+    private int LastShown
+    {
+        get
+        {
+            lock (_shown)
+            {
+                return _shown.Count == 0 ? 0 : _shown[^1];
+            }
+        }
+    }
+
     /// <summary>Event numbers that arrived over the live connection.</summary>
     public IReadOnlyList<int> Pushed
     {
@@ -100,7 +111,7 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
     {
         using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         giveUp.CancelAfter(TimeSpan.FromSeconds(20));
-        while (Shown.LastOrDefault() < number)
+        while (LastShown < number)
         {
             await Task.Delay(20, giveUp.Token);
         }
@@ -123,7 +134,7 @@ internal sealed class LiveBrowser(TestApp app, string cookie, Guid incident) : I
         {
             foreach (var number in numbers)
             {
-                var last = Shown.LastOrDefault();
+                var last = LastShown;
                 if (number == last + 1)
                 {
                     Show(number);
