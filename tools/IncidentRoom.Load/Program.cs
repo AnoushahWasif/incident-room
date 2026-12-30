@@ -21,8 +21,8 @@ await using (var world = new World(Path.GetFullPath(program), database))
     await Scenarios.SpeedAsync(world, report, [10, 100, 500]);
     report.Line("## Missed and repeated updates");
     report.Line();
-    report.Line("| Catching up | Changes | Connections cut | No answer, so sent again | Lost | Saved twice | Missed on screens | Shown twice or out of order |");
-    report.Line("|---|---|---|---|---|---|---|---|");
+    report.Line("| Catching up | Changes | Connections cut | No answer, so sent again | Server errors | Lost | Saved twice | Missed on screens | Shown twice or out of order |");
+    report.Line("|---|---|---|---|---|---|---|---|---|");
     await Scenarios.FaultsAsync(world, report, catchUp: true);
     await Scenarios.FaultsAsync(world, report, catchUp: false);
     report.Line();
@@ -30,6 +30,10 @@ await using (var world = new World(Path.GetFullPath(program), database))
     await Scenarios.TurnsAsync(world, report, migrator);
 }
 await File.WriteAllTextAsync(reportFile, report.ToString());
+foreach (var (error, count) in Server.Errors.OrderByDescending(e => e.Value).Take(15))
+{
+    Console.Error.WriteLine($"SERVER LOG {count}x: {error}");
+}
 foreach (var failure in report.Failures)
 {
     Console.Error.WriteLine($"FAILED: {failure}");

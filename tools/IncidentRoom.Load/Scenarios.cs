@@ -66,6 +66,7 @@ internal static class Scenarios
         var sent = new ConcurrentBag<Guid>();
         var unanswered = new ConcurrentBag<Guid>();
         var savedUnanswered = 0;
+        var errors = 0;
         async Task WriteAsync(Person person, Server server)
         {
             var requestId = Guid.NewGuid();
@@ -79,10 +80,18 @@ internal static class Scenarios
                 }
                 catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
                 {
-                    unanswered.Add(requestId);
-                    if (await world.IsSavedAsync(requestId))
+                    if (e is HttpRequestException { StatusCode: not null })
                     {
-                        Interlocked.Increment(ref savedUnanswered);
+                        Interlocked.Increment(ref errors);
+                        await Task.Delay(500);
+                    }
+                    else
+                    {
+                        unanswered.Add(requestId);
+                        if (await world.IsSavedAsync(requestId))
+                        {
+                            Interlocked.Increment(ref savedUnanswered);
+                        }
                     }
                     server = world.Pick();
                 }
@@ -138,8 +147,9 @@ internal static class Scenarios
         var notes = saved.Skip(1).Select(e => e.RequestId).ToList();
         var lost = sent.Except(notes).Count();
         var twice = notes.Count - notes.Distinct().Count();
-        report.Line($"| {(catchUp ? "On" : "Off")} | {sent.Count} | {cuts} | {unanswered.Count}, {savedUnanswered} of them already saved | {lost} | {twice} | {missed} on {incomplete} of {watchers} screens | {wrong} |");
+        report.Line($"| {(catchUp ? "On" : "Off")} | {sent.Count} | {cuts} | {unanswered.Count}, {savedUnanswered} of them already saved | {errors} | {lost} | {twice} | {missed} on {incomplete} of {watchers} screens | {wrong} |");
         report.Expect(lost == 0 && twice == 0, $"{lost} changes were lost and {twice} saved twice.");
+        report.Expect(errors == 0, $"A server answered {errors} saves with an error.");
         report.Expect(!unanswered.IsEmpty, "Killing the server interrupted nobody, so the run proves nothing about it.");
         report.Expect(wrong == 0, $"{wrong} events were shown twice or out of order.");
         report.Expect(catchUp == (missed == 0), catchUp

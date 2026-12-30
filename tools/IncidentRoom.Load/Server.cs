@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using IncidentRoom.Web.Live;
@@ -28,6 +29,9 @@ internal sealed class Server : IAsyncDisposable
 
     public bool Alive { get; private set; } = true;
 
+    /// <summary>What the servers said went wrong, and how often.</summary>
+    public static ConcurrentDictionary<string, int> Errors { get; } = new();
+
     public static async Task<Server> StartAsync(string program, string database)
     {
         var start = new ProcessStartInfo("dotnet", [program])
@@ -49,7 +53,7 @@ internal sealed class Server : IAsyncDisposable
             {
                 var address = new Uri(line[(at + Listening.Length)..].Trim());
                 // Keep reading, or the server would stop once the pipe is full.
-                _ = process.StandardOutput.ReadToEndAsync();
+                _ = ReadErrorsAsync(process.StandardOutput);
                 return new Server(process, address);
             }
         }
@@ -105,6 +109,18 @@ internal sealed class Server : IAsyncDisposable
         await _process.WaitForExitAsync();
         _process.Dispose();
         _http.Dispose();
+    }
+
+    private static async Task ReadErrorsAsync(StreamReader output)
+    {
+        while (await output.ReadLineAsync() is { } line)
+        {
+            // The first line of each exception, without the stack under it.
+            if (line.Contains("Exception", StringComparison.Ordinal) && !line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
+            {
+                Errors.AddOrUpdate(line.Trim(), 1, (_, count) => count + 1);
+            }
+        }
     }
 
     private static Uri Url(string path) => new(path, UriKind.Relative);
