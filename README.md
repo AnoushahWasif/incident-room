@@ -14,8 +14,9 @@ Showing changes live is the easy half. The hard half is what happens when wifi d
 - **Safe retries.** The same change sent twice is saved once, and the sender gets the same answer both times.
 - **A page** with your incidents, and for each one a timeline, the people on it, and what your role lets you do. It says when the connection is lost, reconnects by itself and fills in what you missed.
 - **Live updates.** A change is sent to everyone on the incident over SignalR. A browser that dropped off, or sees a number missing, fetches what it missed. Someone removed or disabled gets nothing from the next event on, even while connected.
+- **Tasks and severity.** Two people can change the same thing at once: the first is saved, and the second keeps what they typed, sees what it says now, and chooses. Someone who leaves the incident is taken off their tasks.
 - **More than one copy of the server.** A change made through one copy reaches people connected to another. A test runs two copies as separate programs and kills one while four people write: every change is saved once, and every screen ends up complete.
-- **Roles per incident.** Viewers read, responders add notes, leads also add and remove people and close it. To anyone else the incident looks like it doesn't exist. Someone removed or disabled is shut out on their next request.
+- **Roles per incident.** Viewers read, responders add notes and work on tasks, and leads also change the severity, add and remove people and close it. To anyone else the incident looks like it doesn't exist. Someone removed or disabled is shut out on their next request.
 - **Sign-in** with lockout, a session cookie scripts can't read, and changes accepted only from the app's own page.
 - **A timeline the app can't rewrite.** The app's database login can add events, but can't change or delete them, or choose their number or time. The database's owner still could.
 
