@@ -49,6 +49,33 @@ public sealed class LiveFeedTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOutsiderAskingWhileSomethingNewIsSentIsToldNothing()
+    {
+        await using var room = await Room.CreateAsync(postgres);
+        var id = await room.OpenIncidentAsync();
+        var feed = new LiveFeed(room.Store, NullLogger<LiveFeed>.Instance);
+        var told = new List<string>();
+        var member = new Watcher(room.Users[0], 1, _ => Task.CompletedTask, () => { });
+        var outsider = new Watcher(Guid.NewGuid(), 1, message =>
+        {
+            told.Add(message.Method);
+            return Task.CompletedTask;
+        }, () => { });
+        Assert.True(feed.Connect(member) && feed.Connect(outsider));
+        await feed.JoinAsync(id, member, Ct);
+        // Saved but not sent yet, so the outsider's own question is what sends it.
+        await room.Store.AddNoteAsync(id, Guid.NewGuid(), room.Users[0], "note", Ct);
+
+        Assert.Null(await feed.JoinAsync(id, outsider, Ct));
+        await Task.Delay(100, Ct);
+
+        // Even "you were removed" would give away that the incident exists.
+        Assert.Empty(told);
+        feed.Disconnect(member);
+        feed.Disconnect(outsider);
+    }
+
+    [Fact]
     public async Task OneConnectionCanOnlyFollowSoManyIncidents()
     {
         await using var room = await Room.CreateAsync(postgres);
@@ -66,6 +93,8 @@ public sealed class LiveFeedTests(PostgresFixture postgres)
             Assert.Equal(1, await feed.JoinAsync(id, watcher, Ct));
         }
         Assert.Null(await feed.JoinAsync(ids[^1], watcher, Ct));
+        // Asking again about one it already follows is fine.
+        Assert.Equal(1, await feed.JoinAsync(ids[0], watcher, Ct));
         feed.Leave(ids[0], watcher);
         Assert.Equal(1, await feed.JoinAsync(ids[^1], watcher, Ct));
         feed.Disconnect(watcher);

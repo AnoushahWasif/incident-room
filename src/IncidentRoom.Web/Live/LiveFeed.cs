@@ -26,8 +26,11 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
     {
         public Guid IncidentId { get; } = incidentId;
 
-        /// <summary>Changed only while holding the feed's lock.</summary>
-        public HashSet<Watcher> Watchers { get; } = [];
+        /// <summary>
+        /// Whether each has been let in yet. Until then they're only waiting for an answer, and must not be told
+        /// anything that shows the incident exists. Used only while holding the feed's lock.
+        /// </summary>
+        public Dictionary<Watcher, bool> Watchers { get; } = [];
 
         /// <summary>Held while reading and sending, so events go out one batch after another.</summary>
         public SemaphoreSlim Turn { get; } = new(1);
@@ -59,7 +62,7 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
         watcher.Stop();
         lock (_sync)
         {
-            foreach (var room in _rooms.Values.Where(r => r.Watchers.Contains(watcher)).ToList())
+            foreach (var room in _rooms.Values.Where(r => r.Watchers.ContainsKey(watcher)).ToList())
             {
                 Remove(room, watcher);
             }
@@ -79,7 +82,7 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
         Room room;
         lock (_sync)
         {
-            if (_rooms.Values.Count(r => r.Watchers.Contains(watcher)) >= IncidentsPerConnection)
+            if (_rooms.Values.Count(r => r.IncidentId != incidentId && r.Watchers.ContainsKey(watcher)) >= IncidentsPerConnection)
             {
                 return null;
             }
@@ -89,7 +92,7 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
             }
             // Before looking up the newest event, so nothing saved in between is missed. It gives nothing away early:
             // every send checks who may have it.
-            room.Watchers.Add(watcher);
+            room.Watchers.TryAdd(watcher, false);
         }
         var joined = false;
         try
@@ -98,7 +101,19 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
             try
             {
                 var slice = await SendNewAsync(room, cancellationToken);
-                joined = MayWatch(watcher, slice);
+                if (!MayWatch(watcher, slice))
+                {
+                    return null;
+                }
+                lock (_sync)
+                {
+                    // Not if the connection closed while this was waiting: nobody would take it out again.
+                    if (room.Watchers.ContainsKey(watcher))
+                    {
+                        room.Watchers[watcher] = true;
+                        joined = true;
+                    }
+                }
                 return joined ? slice!.LastEvent : null;
             }
             finally
@@ -173,19 +188,19 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
             }
             if (slice.Events.Count > 0)
             {
-                Watcher[] watchers;
+                KeyValuePair<Watcher, bool>[] watchers;
                 lock (_sync)
                 {
                     watchers = [.. room.Watchers];
                 }
                 var events = new LiveMessage(Events, room.IncidentId, slice.Events.Select(EventView.From).ToList());
-                foreach (var watcher in watchers)
+                foreach (var (watcher, letIn) in watchers)
                 {
                     if (MayWatch(watcher, slice))
                     {
                         watcher.Tell(events);
                     }
-                    else
+                    else if (letIn)
                     {
                         Leave(room.IncidentId, watcher);
                         watcher.Tell(new LiveMessage(Removed, room.IncidentId));
