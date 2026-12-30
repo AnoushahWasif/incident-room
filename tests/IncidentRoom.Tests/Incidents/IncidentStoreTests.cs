@@ -60,6 +60,37 @@ public sealed class IncidentStoreTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AStuckIncidentDoesNotTakeTheConnectionsOfTheOthers()
+    {
+        await using var room = await Room.CreateAsync(postgres);
+        var (stuck, other) = (await room.OpenIncidentAsync(), await room.OpenIncidentAsync());
+        await using var few = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(room.Db.AppConnectionString)
+        {
+            Pooling = true,
+            MaxPoolSize = 3,
+            Timeout = 5,
+        });
+        var store = new IncidentStore(few);
+        await using var holder = await room.Db.OpenAsAppAsync();
+        await using var holding = await holder.BeginTransactionAsync(Ct);
+        await using (var hold = new NpgsqlCommand("SELECT 1 FROM incidents WHERE id = $1 FOR UPDATE", holder, holding))
+        {
+            hold.Parameters.Add(new NpgsqlParameter { Value = stuck });
+            await hold.ExecuteNonQueryAsync(Ct);
+        }
+
+        var waiting = Enumerable.Range(0, 10)
+            .Select(_ => store.AddNoteAsync(stuck, Guid.NewGuid(), room.Users[0], "waiting", Ct)).ToList();
+        await Task.Delay(200, Ct);
+        var elsewhere = await store.AddNoteAsync(other, Guid.NewGuid(), room.Users[0], "not affected", Ct);
+        Assert.DoesNotContain(waiting, w => w.IsCompleted);
+        await holding.RollbackAsync(Ct);
+
+        Assert.Equal(ChangeOutcome.Added, elsewhere.Outcome);
+        Assert.All(await Task.WhenAll(waiting), w => Assert.Equal(ChangeOutcome.Added, w.Outcome));
+    }
+
+    [Fact]
     public async Task SomeoneReadingMeanwhileNeverSeesALaterEventBeforeAnEarlierOne()
     {
         await using var room = await Room.CreateAsync(postgres, 8);
