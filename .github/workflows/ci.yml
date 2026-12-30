@@ -87,7 +87,6 @@ jobs:
         run: |
           owner="$(openssl rand -hex 24)"; migrator="$(openssl rand -hex 24)"; app="$(openssl rand -hex 24)"
           person="$(openssl rand -hex 12)"
-          for secret in "$owner" "$migrator" "$app" "$person"; do echo "::add-mask::$secret"; done
           echo "E2E_PASSWORD=$person" >> "$GITHUB_ENV"
           docker run -d --name db -e POSTGRES_PASSWORD="$owner" -p 127.0.0.1:5432:5432 \
             postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
