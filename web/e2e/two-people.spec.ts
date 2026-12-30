@@ -1,26 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
-
-const password = process.env.E2E_PASSWORD ?? '';
-
-async function signedIn(browser: Browser, name: string, prepare: (page: Page) => Promise<void> = () => Promise.resolve()) {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await prepare(page);
-  await page.goto('/');
-  await page.getByLabel('Email').fill(`${name}@example.test`);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Your incidents' })).toBeVisible();
-  return page;
-}
-
-const timeline = (page: Page) => page.getByRole('list', { name: 'Timeline, newest first' }).getByRole('listitem');
+import { expect, test, type Page } from '@playwright/test';
+import { badConnection, signIn, timeline } from './people';
 
 async function addNote(page: Page, text: string) {
   await page.getByLabel('Add a note').fill(text);
   await page.getByRole('button', { name: 'Add note' }).click();
-  await expect(page.getByLabel('Add a note')).toHaveValue('');
+  await expect(page.getByLabel('Add a note')).toHaveValue('', { timeout: 20_000 });
 }
 
 async function expectAccessible(page: Page) {
@@ -29,21 +15,10 @@ async function expectAccessible(page: Page) {
 }
 
 test('two people handle an incident, one of them on a bad connection', async ({ browser }) => {
-  // Ben's live connection goes through here, so the test can cut it and keep it down.
-  let down = false;
-  const open = new Set<WebSocketRoute>();
-  const ben = await signedIn(browser, 'ben', (page) =>
-    page.routeWebSocket(/\/live/, (socket) => {
-      if (down) {
-        void socket.close();
-        return;
-      }
-      open.add(socket);
-      socket.connectToServer();
-    }),
-  );
-  const ada = await signedIn(browser, 'ada');
-  await expect(ben.getByText('You aren’t on any incident.')).toBeVisible();
+  const connection = badConnection();
+  const ben = await signIn(browser, 'ben', {}, connection.prepare);
+  const ada = await signIn(browser, 'ada');
+  await expect(ben.getByRole('link', { name: 'Laptop stolen from a car' })).toBeVisible();
   await expectAccessible(ben);
 
   await ada.getByLabel('What happened?').fill('AWS key pushed to a public repo');
@@ -77,14 +52,13 @@ test('two people handle an incident, one of them on a bad connection', async ({ 
   await ada.getByLabel('Severity').selectOption('Medium');
   await expect(ben.getByText('Changed the severity from critical to medium.')).toBeVisible();
 
-  down = true;
-  await Promise.all([...open].map((socket) => socket.close()));
+  await connection.cut();
   await expect(ben.getByText('Connection lost.')).toBeVisible();
   await addNote(ada, 'New key in place, deploy is green.');
   await addNote(ada, 'Repo history cleaned.');
   await expect(timeline(ben)).toHaveCount(8);
   await ben.screenshot({ path: 'screenshots/reconnecting.png', fullPage: true });
-  down = false;
+  connection.restore();
   await expect(timeline(ben)).toHaveCount(10, { timeout: 20_000 });
   await expect(ben.getByText('Live: changes show up by themselves.')).toBeVisible();
   await expect(timeline(ben).first()).toContainText('#10');
@@ -96,6 +70,15 @@ test('two people handle an incident, one of them on a bad connection', async ({ 
   await ada.screenshot({ path: 'screenshots/incident-phone.png' });
   const tooWide = await ada.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(tooWide).toBe(false);
+
+  // One of the two copies of the server dies. Whoever was on it moves to the other.
+  execFileSync('docker', ['compose', 'kill', 'app1'], { cwd: '..' });
+  await addNote(ada, 'Still here after a server died.');
+  await expect(timeline(ben).first()).toContainText('Still here after a server died.', { timeout: 30_000 });
+  await addNote(ben, 'Me too.');
+  await expect(timeline(ada).first()).toContainText('Me too.', { timeout: 30_000 });
+  await expect(timeline(ben)).toHaveCount(12);
+  execFileSync('docker', ['compose', 'start', 'app1'], { cwd: '..' });
 
   await ada.getByRole('button', { name: 'Remove Ben' }).click();
   await expect(ben.getByRole('heading', { name: 'You’re no longer on this incident' })).toBeVisible();

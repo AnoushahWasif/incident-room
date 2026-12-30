@@ -1,11 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Runs against the real server, which the CI job "browser" starts.
+// Runs against the Docker Compose stack. RECORDING=1 plays the scene for the README instead of testing.
 export default defineConfig({
   testDir: 'e2e',
+  testMatch: process.env.RECORDING ? 'recording.spec.ts' : 'two-people.spec.ts',
   forbidOnly: true,
   workers: 1,
-  timeout: 60_000,
+  timeout: 120_000,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     ...devices['Desktop Chrome'],

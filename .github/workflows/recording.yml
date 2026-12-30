@@ -1,0 +1,40 @@
+name: Recording
+
+# Makes the recording in the README: the two screens side by side.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - web/e2e/recording.spec.ts
+      - .github/workflows/recording.yml
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/stack
+      - run: npx playwright test
+        working-directory: web
+        env:
+          RECORDING: "1"
+      - run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          cd web/screenshots
+          read -r ada ben seconds < cut.txt
+          ffmpeg -loglevel error -ss "$ada" -t "$seconds" -i ada.webm -ss "$ben" -t "$seconds" -i ben.webm -filter_complex \
+            "[0:v]fps=8,pad=iw+6:ih:0:0:gray[a];[1:v]fps=8[b];[a][b]hstack,split[x][y];[x]palettegen=max_colors=64[p];[y][p]paletteuse=dither=none" \
+            two-people.gif
+          ls -la
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recording
+          path: web/screenshots
+          if-no-files-found: ignore
