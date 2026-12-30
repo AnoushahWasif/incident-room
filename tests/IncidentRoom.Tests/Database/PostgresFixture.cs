@@ -1,0 +1,99 @@
+using System.Security.Cryptography;
+using IncidentRoom.Core.Database;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+[assembly: AssemblyFixture(typeof(IncidentRoom.Tests.Database.PostgresFixture))]
+
+namespace IncidentRoom.Tests.Database;
+
+/// <summary>
+/// One PostgreSQL container for the whole test run, with the two roles the app has:
+/// the migrator owns the schema, the app role only gets what the migrations grant it.
+/// Each test asks for its own database, so tests never see each other's rows.
+/// </summary>
+public sealed class PostgresFixture : IAsyncLifetime
+{
+    public const string MigratorRole = "incident_room_migrator";
+    public const string AppRole = "incident_room_app";
+
+    // Same major version as production; pinned by digest so a re-pushed tag can't change it.
+    private const string Image =
+        "postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
+
+    // Every test starts its own app on its own database; headroom for the ones running at once.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
+        .WithCommand("-c", "max_connections=300")
+        .Build();
+    private readonly string _migratorPassword;
+    private readonly string _appPassword;
+
+    public PostgresFixture()
+    {
+        _migratorPassword = RandomHex();
+        _appPassword = RandomHex();
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync(TestContext.Current.CancellationToken);
+        // Passwords can't be bind parameters in CREATE ROLE; these are random hex made above.
+        await ExecuteAsAdminAsync(
+            $"CREATE ROLE {MigratorRole} LOGIN PASSWORD '{_migratorPassword}'; " +
+            $"CREATE ROLE {AppRole} LOGIN PASSWORD '{_appPassword}';");
+    }
+
+    public async Task<TestDatabase> CreateDatabaseAsync()
+    {
+        var name = $"t_{Guid.NewGuid():N}";
+        await ExecuteAsAdminAsync($"CREATE DATABASE {name} OWNER {MigratorRole}");
+        return new TestDatabase(
+            ConnectionString(name, MigratorRole, _migratorPassword),
+            ConnectionString(name, AppRole, _appPassword));
+    }
+
+    public async ValueTask DisposeAsync() => await _container.DisposeAsync();
+
+    private string ConnectionString(string database, string user, string password) =>
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Database = database,
+            Username = user,
+            Password = password,
+            // Pools are kept per connection string and outlive the test, and every test has its
+            // own database, so pooled idle connections pile up past the server's limit.
+            Pooling = false,
+        }.ConnectionString;
+
+    private static string RandomHex() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    private async Task ExecuteAsAdminAsync(string sql)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new NpgsqlConnection(_container.GetConnectionString());
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+}
+
+public sealed record TestDatabase(string MigratorConnectionString, string AppConnectionString)
+{
+    public async Task<TestDatabase> MigrateAsync()
+    {
+        await using var migrator = await OpenAsMigratorAsync();
+        await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), TestContext.Current.CancellationToken);
+        return this;
+    }
+
+    public async Task<NpgsqlConnection> OpenAsMigratorAsync() => await OpenAsync(MigratorConnectionString);
+
+    public async Task<NpgsqlConnection> OpenAsAppAsync() => await OpenAsync(AppConnectionString);
+
+    private static async Task<NpgsqlConnection> OpenAsync(string connectionString)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        return connection;
+    }
+}
