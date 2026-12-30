@@ -1,6 +1,6 @@
 # Architecture
 
-Status: step 3 of 8 (see the plan below).
+Status: step 4 of 8 (see the plan below).
 
 ## What it is
 
@@ -46,7 +46,7 @@ A live message is only ever a shortcut. The numbered events in the database are 
 |---|---|---|
 | Numbered events, with catch-up by number | The browser can tell by itself that it missed something | Changes to one incident are saved one at a time |
 | Changes over HTTP, SignalR only for sending out | Normal status codes, retries and security checks | Two channels |
-| PostgreSQL NOTIFY between server copies | No Redis to run | Messages are small and can be lost, so catch-up also runs on a timer |
+| PostgreSQL NOTIFY between server copies | No Redis to run | Messages can be lost, so each copy also looks for itself every 10 seconds. PostgreSQL commits transactions that notify one at a time, across all incidents; step 7 measures that |
 | Two people editing the same thing: the second is told and shown the new value | Nobody's change disappears silently | One extra step for the second person |
 | Access is checked again when sending, not only when connecting | Someone removed from an incident stops getting updates while still connected | The members are read with the events, once per batch |
 | Each connection has its own queue, and is cut when it fills up | A phone on a bad network doesn't hold up the others | That phone reconnects and catches up |
