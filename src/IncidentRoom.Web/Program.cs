@@ -42,12 +42,18 @@ if (args is ["add-user", ..])
 {
     return await AddUserCommand.RunAsync(app.Services, args, Console.In, Console.Out, CancellationToken.None);
 }
+if (args is ["demo"])
+{
+    return await DemoCommand.RunAsync(app.Services, builder.Configuration["App:DemoPassword"], Console.Out, CancellationToken.None);
+}
 
 if (!Uri.TryCreate(Required("App:PublicUrl"), UriKind.Absolute, out var publicUrl) || publicUrl.Scheme != Uri.UriSchemeHttps)
 {
     throw new InvalidOperationException("App:PublicUrl must be the https address people open the app at.");
 }
 
+// First, so that everything after it sees the real address.
+app.UseTrustedProxies();
 app.UseSafeHeaders();
 app.UseExceptionHandler();
 app.UseHsts();

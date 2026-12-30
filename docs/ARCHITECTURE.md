@@ -1,6 +1,6 @@
 # Architecture
 
-Status: step 7 of 8 (see the plan below).
+Status: all 8 steps of the plan are done.
 
 ## What it is
 
@@ -60,6 +60,7 @@ A live message is only ever a shortcut. The numbered events in the database are 
 | Threat | Example | Defence |
 |---|---|---|
 | Spoofing | Posting as someone else | The author comes from the session, never the request |
+| Spoofing | Claiming another address in `X-Forwarded-For` to get around the sign-in limit | Believed only from the networks in `App:TrustedProxies` |
 | Spoofing | Guessing a password | Locked for 15 minutes after 5 wrong ones, counted before checking so guesses sent together count too. One answer for a wrong password, an unknown email and a disabled account |
 | Tampering | Rewriting the timeline after the fact | Append-only by database rights |
 | Repudiation | "I never closed that" | Every change is an event with who and when |

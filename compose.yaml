@@ -1,0 +1,88 @@
+# The whole thing on one machine: PostgreSQL, two copies of the server, and a proxy in front of them.
+#   scripts/make-env.sh        # once: random passwords in .env
+#   docker compose up --build
+# Then https://localhost:8443. The certificate is made on the spot, so the browser warns once.
+
+name: incident-room
+
+x-app: &app
+  build: .
+  image: incident-room:local
+  networks: [inside]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-server: &server
+  <<: *app
+  environment:
+    ConnectionStrings__App: &app-db "Host=postgres;Database=incident_room;Username=incident_room_app;Password=${APP_PASSWORD:?run scripts/make-env.sh first}"
+    App__PublicUrl: https://localhost:8443
+    # Only the proxy and these containers are on this network.
+    App__TrustedProxies__0: 172.30.77.0/24
+  depends_on:
+    demo: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    networks: [inside]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/make-env.sh first}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?run scripts/make-env.sh first}
+      APP_PASSWORD: ${APP_PASSWORD:?run scripts/make-env.sh first}
+    volumes:
+      - data:/var/lib/postgresql
+      - ./deploy/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      # Over TCP: while it sets itself up for the first time, it only listens on its socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d incident_room"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    environment:
+      ConnectionStrings__Migrator: "Host=postgres;Database=incident_room;Username=incident_room_migrator;Password=${MIGRATOR_PASSWORD}"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Three made-up people and an incident. Leave this out for anything real.
+  demo:
+    <<: *app
+    command: ["demo"]
+    environment:
+      ConnectionStrings__App: *app-db
+      App__DemoPassword: ${DEMO_PASSWORD:?run scripts/make-env.sh first}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  app1: *server
+  app2: *server
+
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    networks: [inside]
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [app1, app2]
+    read_only: true
+    tmpfs: [/data, /config]
+    cap_drop: [ALL]
+    # The program is marked as needing this one and won't start without it.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  inside:
+    ipam:
+      config: [{ subnet: 172.30.77.0/24 }]
+
+volumes:
+  data:

@@ -46,3 +46,23 @@ updates:
       # Planned moves, not bumps.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+  # Base images are pinned by digest. This is how fixes in them reach us.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new PostgreSQL major needs the data moved, not a bump.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
