@@ -59,7 +59,6 @@ public sealed class LiveTests(PostgresFixture postgres)
         await steady.ConnectAsync();
         await flaky.ConnectAsync();
         var store = app.Services.GetRequiredService<IncidentStore>();
-        var feed = app.Services.GetRequiredService<LiveFeed>();
 
         // Straight to the store, because the limit on changes per person would get in the way.
         var writing = Task.WhenAll(Enumerable.Range(0, writers).Select(_ => Task.Run(async () =>
@@ -67,7 +66,6 @@ public sealed class LiveTests(PostgresFixture postgres)
             for (var i = 0; i < notesEach; i++)
             {
                 await store.AddNoteAsync(incident, Guid.NewGuid(), lead, "note", Ct);
-                feed.Changed(incident);
             }
         }, Ct)));
         for (var i = 0; i < 5; i++)

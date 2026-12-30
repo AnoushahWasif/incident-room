@@ -141,7 +141,18 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
         }
     }
 
-    /// <summary>Something was saved. Returns at once: whoever saved it doesn't wait for everyone else's network.</summary>
+    /// <summary>For when notifications may have been lost. Looks at every incident someone here is following.</summary>
+    public void AllMayHaveChanged()
+    {
+        List<Guid> incidents;
+        lock (_sync)
+        {
+            incidents = [.. _rooms.Keys];
+        }
+        incidents.ForEach(Changed);
+    }
+
+    /// <summary>Something was saved, by this copy of the server or another. Returns at once.</summary>
     public void Changed(Guid incidentId)
     {
         Room? room;
@@ -156,7 +167,7 @@ internal sealed partial class LiveFeed(IncidentStore store, ILogger<LiveFeed> lo
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Nobody waits for this task. The next event, or the next person to join, sends what this one couldn't.")]
+        Justification = "Nobody waits for this task. The next look, at most 10 seconds later, sends what this one couldn't.")]
     private async Task LookAsync(Room room)
     {
         await room.Turn.WaitAsync();
