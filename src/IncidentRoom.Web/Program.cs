@@ -28,7 +28,7 @@ builder.Services.AddHostedService<ChangeListener>();
 // Browsers only ask to join and leave, which takes a few hundred bytes.
 builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 4096);
 builder.Services.AddProblemDetails();
-builder.Services.AddSecurity();
+builder.Services.AddSecurity(builder.Configuration);
 // Nothing this API takes is larger.
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
 

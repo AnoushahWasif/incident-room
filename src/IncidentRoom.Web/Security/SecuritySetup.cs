@@ -17,8 +17,11 @@ internal static class SecuritySetup
     public const string ChangeLimit = "changes";
     public const string VersionClaim = "incident-room:session-version";
 
-    public static IServiceCollection AddSecurity(this IServiceCollection services)
+    public static IServiceCollection AddSecurity(this IServiceCollection services, IConfiguration configuration)
     {
+        // An office behind one address may need more sign-ins than this.
+        var signIns = Limit(configuration, "App:SignInsPerMinute", 10);
+        var changes = Limit(configuration, "App:ChangesPerMinute", 120);
         services.AddDataProtection().SetApplicationName("incident-room");
         services.AddOptions<KeyManagementOptions>()
             .Configure<NpgsqlDataSource>((options, db) => options.XmlRepository = new PostgresKeys(db));
@@ -62,11 +65,17 @@ internal static class SecuritySetup
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy(SignInLimit, context => PerMinute(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown", 10));
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown", signIns));
             options.AddPolicy(ChangeLimit, context => PerMinute(
-                context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "nobody", 120));
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "nobody", changes));
         });
         return services;
+    }
+
+    private static int Limit(IConfiguration configuration, string name, int usual)
+    {
+        var limit = configuration.GetValue(name, usual);
+        return limit > 0 ? limit : throw new InvalidOperationException($"{name} must be a number above 0.");
     }
 
     private static RateLimitPartition<string> PerMinute(string key, int permits) =>
