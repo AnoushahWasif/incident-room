@@ -209,8 +209,8 @@ function SeverityForm({ id, story, feed }: { id: string; story: Story; feed: Fee
   const { send, busy, problem } = useChange(feed);
   return (
     <div className="mt-6 space-y-3">
-      <label className="block font-semibold">
-        Severity
+      <label className="block">
+        <span className="font-semibold">Severity</span>
         <select
           value={story.severity}
           disabled={busy}
