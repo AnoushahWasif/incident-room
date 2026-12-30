@@ -25,6 +25,9 @@ internal static class IncidentEndpoints
         changes.MapPost("", OpenAsync);
         changes.MapPost("/{id:guid}/notes", AddNoteAsync);
         changes.MapPost("/{id:guid}/close", CloseAsync);
+        changes.MapPost("/{id:guid}/severity", SetSeverityAsync);
+        changes.MapPost("/{id:guid}/tasks", AddTaskAsync);
+        changes.MapPost("/{id:guid}/tasks/{taskId:guid}", ChangeTaskAsync);
         changes.MapPost("/{id:guid}/members", SetMemberAsync);
         changes.MapPost("/{id:guid}/members/{userId:guid}/remove", RemoveMemberAsync);
     }
@@ -48,15 +51,15 @@ internal static class IncidentEndpoints
         {
             return missing;
         }
-        if (title.Length is 0 or > MaxTitle || title.Any(char.IsControl))
+        if (BadTitle(title) is { } badTitle)
         {
-            return Invalid("title", $"Give a title of up to {MaxTitle} characters, on one line.");
+            return badTitle;
         }
-        if (request.Severity is not (>= 1 and <= 4))
+        if (BadSeverity(request.Severity) is { } badSeverity)
         {
-            return Invalid("severity", "Pick a severity from 1 (worst) to 4.");
+            return badSeverity;
         }
-        return Answer(await store.OpenAsync(request.Id!.Value, user.Id(), title, request.Severity.Value, cancellationToken));
+        return Answer(await store.OpenAsync(request.Id!.Value, user.Id(), title, request.Severity!.Value, cancellationToken));
     }
 
     private static async Task<IResult> AddNoteAsync(
@@ -80,6 +83,38 @@ internal static class IncidentEndpoints
         CancellationToken cancellationToken) =>
         Missing(request.RequestId)
             ?? Answer(await store.CloseAsync(id, request.RequestId!.Value, user.Id(), cancellationToken));
+
+    private static async Task<IResult> SetSeverityAsync(
+        Guid id, SeverityRequest request, ClaimsPrincipal user, IncidentStore store, CancellationToken cancellationToken) =>
+        Missing(request.RequestId)
+            ?? BadSeverity(request.Severity)
+            ?? NotBased(request.BasedOn)
+            ?? Answer(await store.SetSeverityAsync(
+                id, request.RequestId!.Value, user.Id(), request.Severity!.Value, request.BasedOn!.Value, cancellationToken));
+
+    private static async Task<IResult> AddTaskAsync(
+        Guid id, AddTaskRequest request, ClaimsPrincipal user, IncidentStore store, CancellationToken cancellationToken)
+    {
+        var title = request.Title?.Trim() ?? "";
+        return Missing(request.RequestId)
+            ?? BadTitle(title)
+            ?? Answer(await store.AddTaskAsync(
+                id, request.RequestId!.Value, user.Id(), title, request.AssigneeId, cancellationToken));
+    }
+
+    private static async Task<IResult> ChangeTaskAsync(
+        Guid id, Guid taskId, ChangeTaskRequest request, ClaimsPrincipal user, IncidentStore store,
+        CancellationToken cancellationToken)
+    {
+        var title = request.Title?.Trim() ?? "";
+        return Missing(request.RequestId)
+            ?? BadTitle(title)
+            ?? NotBased(request.BasedOn)
+            ?? (request.Done is null ? Invalid("done", "Say whether it's done: true or false.") : null)
+            ?? Answer(await store.ChangeTaskAsync(
+                id, request.RequestId!.Value, user.Id(), taskId,
+                new TaskState(title, request.AssigneeId, request.Done!.Value), request.BasedOn!.Value, cancellationToken));
+    }
 
     private static async Task<IResult> SetMemberAsync(
         Guid id, MemberRequest request, ClaimsPrincipal user, IncidentStore store, Users users,
@@ -113,6 +148,17 @@ internal static class IncidentEndpoints
             ? Invalid("requestId", "Send an id you made up for this change, and the same one if you send it again.")
             : null;
 
+    private static IResult? BadTitle(string title) =>
+        title.Length is 0 or > MaxTitle || title.Any(char.IsControl)
+            ? Invalid("title", $"Give a title of up to {MaxTitle} characters, on one line.")
+            : null;
+
+    private static IResult? BadSeverity(short? severity) =>
+        severity is >= 1 and <= 4 ? null : Invalid("severity", "Pick a severity from 1 (worst) to 4.");
+
+    private static IResult? NotBased(int? basedOn) =>
+        basedOn is > 0 ? null : Invalid("basedOn", "Send the number of the event that last changed what you're changing.");
+
     private static IResult Answer(ChangeResult result) => result.Outcome switch
     {
         ChangeOutcome.Added or ChangeOutcome.Repeated => Results.Ok(EventView.From(result.Saved!)),
@@ -123,6 +169,13 @@ internal static class IncidentEndpoints
         ChangeOutcome.RequestIdReused => Conflict("That request id was used for a different change"),
         ChangeOutcome.IncidentClosed => Conflict("This incident is closed"),
         ChangeOutcome.NothingToChange => Conflict("It's already that way"),
+        ChangeOutcome.NoSuchTask => Results.Problem(
+            statusCode: StatusCodes.Status404NotFound, title: "No such task on this incident"),
+        ChangeOutcome.CannotBeAssigned => Invalid("assigneeId", "Pick a lead or responder on this incident."),
+        // The number lets the page make sure it shows what the other person did.
+        ChangeOutcome.ChangedMeanwhile => Results.Problem(
+            statusCode: StatusCodes.Status409Conflict, title: "Someone else changed this first",
+            extensions: new Dictionary<string, object?> { ["changedAt"] = result.ChangedAt }),
         ChangeOutcome.LastLead => Conflict("An incident needs a lead. Make someone else lead first"),
         _ => throw new InvalidOperationException($"No answer for {result.Outcome}."),
     };
@@ -145,6 +198,13 @@ internal sealed record NoteRequest(Guid? RequestId, string? Text);
 internal sealed record ChangeRequest(Guid? RequestId);
 
 internal sealed record MemberRequest(Guid? RequestId, string? Email, string? Role);
+
+internal sealed record SeverityRequest(Guid? RequestId, short? Severity, int? BasedOn);
+
+internal sealed record AddTaskRequest(Guid? RequestId, string? Title, Guid? AssigneeId);
+
+/// <param name="BasedOn">The number of the event that last changed the task the sender was looking at.</param>
+internal sealed record ChangeTaskRequest(Guid? RequestId, string? Title, Guid? AssigneeId, bool? Done, int? BasedOn);
 
 internal sealed record EventView(int Number, Guid RequestId, Guid AuthorId, string Kind, JsonElement Data, DateTimeOffset At)
 {
