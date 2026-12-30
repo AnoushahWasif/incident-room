@@ -53,7 +53,8 @@ function TaskRow({ incidentId, task, members, mayChange, nameOf, feed }: { task:
           <label className="flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
-              checked={task.done}
+              // Shown at once, and taken back if it can't be saved.
+              checked={busy ? !task.done : task.done}
               disabled={!mayChange || busy}
               onChange={() => void send(path, { ...wanted(task), done: !task.done })}
               className="size-5 shrink-0"

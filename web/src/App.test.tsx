@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { IncidentEvent } from './api';
@@ -245,11 +245,15 @@ test('ticking a task off sends which version was on screen', async () => {
     'POST /incidents/i1/tasks/t1': { status: 200, body: event(3, 'task.changed', { taskId: 't1', title: 'Call the bank', assigneeId: null, done: true }) },
   });
   live(2);
-  const user = open('/incidents/i1');
+  open('/incidents/i1');
 
-  await user.click(await screen.findByRole('checkbox', { name: /Call the bank/ }));
+  const box = await screen.findByRole('checkbox', { name: /Call the bank/ });
+  fireEvent.click(box);
+  // Before the server has answered.
+  expect(box).toBeChecked();
 
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: /Call the bank/ })).toBeChecked());
+  await waitFor(() => expect(box).toBeEnabled());
+  expect(box).toBeChecked();
   expect(calls.at(-1)?.body).toMatchObject({ title: 'Call the bank', assigneeId: null, done: true, basedOn: 2 });
   expect(screen.getByText('Task “Call the bank”: marked it done.')).toBeInTheDocument();
 });
