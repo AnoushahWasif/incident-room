@@ -1,4 +1,4 @@
-import type { Role } from './api';
+import { severities } from './names';
 
 const button = 'min-h-11 rounded px-4 disabled:opacity-60';
 export const buttonClass = {
@@ -6,9 +6,6 @@ export const buttonClass = {
   quiet: `${button} border border-slate-500 bg-white hover:bg-slate-100`,
 };
 export const inputClass = 'mt-1 block w-full rounded border border-slate-500 bg-white px-3 py-2 text-base';
-
-export const severities = ['Critical', 'High', 'Medium', 'Low'] as const;
-export const roles: Record<Role, string> = { viewer: 'Viewer', responder: 'Responder', lead: 'Lead' };
 
 const severityClass = ['bg-red-800 text-white', 'bg-orange-200 text-orange-950', 'bg-yellow-100 text-yellow-950', 'bg-slate-200 text-slate-900'];
 

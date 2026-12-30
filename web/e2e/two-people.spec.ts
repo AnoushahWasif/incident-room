@@ -62,18 +62,33 @@ test('two people handle an incident, one of them on a bad connection', async ({ 
   await addNote(ben, 'No use outside our own addresses in the last 90 days.');
   await expect(timeline(ada).first()).toContainText('No use outside our own addresses');
 
+  // Both have the same task open. Ben saves first, and Ada is told and shown what it says now.
+  await ada.getByLabel('New task').fill('Tell the customers');
+  await ada.getByRole('button', { name: 'Add task' }).click();
+  await ada.getByRole('button', { name: 'Edit Tell the customers' }).click();
+  await ben.getByRole('button', { name: 'Edit Tell the customers' }).click();
+  await ben.getByLabel('Task', { exact: true }).fill('Tell the two affected customers');
+  await ben.getByRole('button', { name: 'Save task' }).click();
+  await expect(ada.getByText('Ben changed this while you were editing.')).toBeVisible();
+  await ada.screenshot({ path: 'screenshots/same-task.png', fullPage: true });
+  await ada.getByRole('button', { name: 'Keep theirs' }).click();
+  await ada.getByRole('checkbox', { name: /Tell the two affected customers/ }).check();
+  await expect(ben.getByRole('checkbox', { name: /Tell the two affected customers/ })).toBeChecked();
+  await ada.getByLabel('Severity').selectOption('Medium');
+  await expect(ben.getByText('Changed the severity from critical to medium.')).toBeVisible();
+
   down = true;
   await Promise.all([...open].map((socket) => socket.close()));
   await expect(ben.getByText('Connection lost.')).toBeVisible();
   await addNote(ada, 'New key in place, deploy is green.');
   await addNote(ada, 'Repo history cleaned.');
-  await expect(timeline(ben)).toHaveCount(4);
+  await expect(timeline(ben)).toHaveCount(8);
   await ben.screenshot({ path: 'screenshots/reconnecting.png', fullPage: true });
   down = false;
-  await expect(timeline(ben)).toHaveCount(6, { timeout: 20_000 });
+  await expect(timeline(ben)).toHaveCount(10, { timeout: 20_000 });
   await expect(ben.getByText('Live: changes show up by themselves.')).toBeVisible();
-  await expect(timeline(ben).first()).toContainText('#6');
-  await expect(timeline(ben).nth(1)).toContainText('#5');
+  await expect(timeline(ben).first()).toContainText('#10');
+  await expect(timeline(ben).nth(1)).toContainText('#9');
 
   await expectAccessible(ada);
   await ada.screenshot({ path: 'screenshots/incident.png', fullPage: true });

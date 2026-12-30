@@ -168,8 +168,8 @@ test('a refused note is explained and stays in the box', async () => {
 });
 
 test.each([
-  ['viewer', [], ['Add note', 'Save', 'Close incident', 'Remove Ben']],
-  ['responder', ['Add note'], ['Save', 'Close incident', 'Remove Ben']],
+  ['viewer', [], ['Add note', 'Add task', 'Save', 'Close incident', 'Remove Ben']],
+  ['responder', ['Add note', 'Add task'], ['Save', 'Close incident', 'Remove Ben']],
   ['lead', ['Add note', 'Save', 'Close incident', 'Remove Ben'], ['Remove Ada']],
 ] as const)('a %s sees only what they can do', async (myRole, shown, hidden) => {
   fakeApi({ ...incidentRoutes, 'GET /incidents/i1': { status: 200, body: details({ myRole }) } });
@@ -233,4 +233,82 @@ test('a session that ended leads to signing in again', async () => {
 
   expect(await screen.findByRole('heading', { name: 'Sign in to Incident room' })).toBeInTheDocument();
   expect(ended).toBe(true);
+});
+
+const event = (number: number, kind: string, data: IncidentEvent['data'], authorId = 'u1'): IncidentEvent => ({ ...opened, number, requestId: `e${String(number)}`, kind, data, authorId });
+const task = event(2, 'task.added', { taskId: 't1', title: 'Call the bank', assigneeId: null });
+const withTask = { ...incidentRoutes, 'GET /incidents/i1/events?after=0': { status: 200, body: [opened, task] } };
+
+test('ticking a task off sends which version was on screen', async () => {
+  const calls = fakeApi({
+    ...withTask,
+    'POST /incidents/i1/tasks/t1': { status: 200, body: event(3, 'task.changed', { taskId: 't1', title: 'Call the bank', assigneeId: null, done: true }) },
+  });
+  live(2);
+  const user = open('/incidents/i1');
+
+  await user.click(await screen.findByRole('checkbox', { name: /Call the bank/ }));
+
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: /Call the bank/ })).toBeChecked());
+  expect(calls.at(-1)?.body).toMatchObject({ title: 'Call the bank', assigneeId: null, done: true, basedOn: 2 });
+  expect(screen.getByText('Task “Call the bank”: marked it done.')).toBeInTheDocument();
+});
+
+test('someone else’s change while editing is shown, and what was typed is kept', async () => {
+  const calls = fakeApi({
+    ...withTask,
+    'POST /incidents/i1/tasks/t1': { status: 200, body: event(4, 'task.changed', { taskId: 't1', title: 'Call my bank', assigneeId: 'u2', done: false }) },
+  });
+  const connection = live(2);
+  const user = open('/incidents/i1');
+  await user.click(await screen.findByRole('button', { name: 'Edit Call the bank' }));
+  await user.clear(screen.getByLabelText('Task'));
+  await user.type(screen.getByLabelText('Task'), 'Call my bank');
+
+  await connection.push(event(3, 'task.changed', { taskId: 't1', title: 'Call every bank', assigneeId: 'u2', done: false }, 'u2'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ben changed this while you were editing. It now says:Call every bank · Ben · not done');
+  expect(screen.getByLabelText('Task')).toHaveValue('Call my bank');
+  await user.click(screen.getByRole('button', { name: 'Save mine instead' }));
+  await waitFor(() => expect(screen.queryByLabelText('Task')).not.toBeInTheDocument());
+  expect(calls.at(-1)?.body).toMatchObject({ title: 'Call my bank', basedOn: 3 });
+});
+
+test('losing the race fetches what the other person did', async () => {
+  let raced = false;
+  const calls = fakeApi({
+    ...withTask,
+    'POST /incidents/i1/tasks/t1': () => {
+      raced = true;
+      return { status: 409, body: { title: 'Someone else changed this first', changedAt: 3 } };
+    },
+    'GET /incidents/i1/events?after=2': () => ({
+      status: 200,
+      body: raced ? [event(3, 'task.changed', { taskId: 't1', title: 'Call every bank', assigneeId: null, done: false }, 'u2')] : [],
+    }),
+  });
+  live(2);
+  const user = open('/incidents/i1');
+
+  await user.click(await screen.findByRole('checkbox', { name: /Call the bank/ }));
+
+  expect(await screen.findByRole('checkbox', { name: /Call every bank/ })).not.toBeChecked();
+  expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed this first');
+  await user.click(screen.getByRole('checkbox', { name: /Call every bank/ }));
+  const sent = calls.filter((c) => c.method === 'POST').map((c) => c.body as { basedOn: number; requestId: string });
+  expect(sent.map((b) => b.basedOn)).toEqual([2, 3]);
+  // Another change, so another id.
+  expect(new Set(sent.map((b) => b.requestId)).size).toBe(2);
+});
+
+test('a lead changes the severity', async () => {
+  const calls = fakeApi({ ...incidentRoutes, 'POST /incidents/i1/severity': { status: 200, body: event(2, 'severity.changed', { severity: 3 }) } });
+  live(1);
+  const user = open('/incidents/i1');
+
+  await user.selectOptions(await screen.findByLabelText('Severity'), 'Medium');
+
+  expect(await screen.findByText('Changed the severity from critical to medium.')).toBeInTheDocument();
+  expect(screen.getByLabelText('Severity')).toHaveValue('3');
+  expect(calls.at(-1)?.body).toMatchObject({ severity: 3, basedOn: 1 });
 });
