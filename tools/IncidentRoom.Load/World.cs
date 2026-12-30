@@ -64,6 +64,13 @@ internal sealed class World(string program, string database) : IAsyncDisposable
         People = people;
     }
 
+    public async Task<bool> IsSavedAsync(Guid requestId)
+    {
+        await using var command = Db.CreateCommand("SELECT EXISTS (SELECT 1 FROM incident_events WHERE request_id = $1)");
+        command.Parameters.Add(new NpgsqlParameter { Value = requestId });
+        return await command.ExecuteScalarAsync() is true;
+    }
+
     /// <summary>The first person leads, and the rest are responders. Added straight to the table, so the timeline starts at 1.</summary>
     public async Task<Guid> OpenIncidentAsync(IEnumerable<Person> people)
     {

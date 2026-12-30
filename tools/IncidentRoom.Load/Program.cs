@@ -21,7 +21,7 @@ await using (var world = new World(Path.GetFullPath(program), database))
     await Scenarios.SpeedAsync(world, report, [10, 100, 500]);
     report.Line("## Missed and repeated updates");
     report.Line();
-    report.Line("| Catching up | Changes | Connections cut | Sent again after no answer | Lost | Saved twice | Missed on screens | Shown twice or out of order |");
+    report.Line("| Catching up | Changes | Connections cut | No answer, so sent again | Lost | Saved twice | Missed on screens | Shown twice or out of order |");
     report.Line("|---|---|---|---|---|---|---|---|");
     await Scenarios.FaultsAsync(world, report, catchUp: true);
     await Scenarios.FaultsAsync(world, report, catchUp: false);

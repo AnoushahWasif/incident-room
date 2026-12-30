@@ -46,6 +46,7 @@ internal static class Scenarios
         const int watchers = 100;
         const int writers = 20;
         const int notesEach = 60;
+        const int burstSize = 200;
         var people = world.People.Take(watchers).ToList();
         var incident = await world.OpenIncidentAsync(people);
         var doomed = await world.StartServerAsync();
@@ -63,31 +64,46 @@ internal static class Scenarios
             }
         });
         var sent = new ConcurrentBag<Guid>();
-        var resent = 0;
+        var unanswered = new ConcurrentBag<Guid>();
+        var savedUnanswered = 0;
+        async Task WriteAsync(Person person, Server server)
+        {
+            var requestId = Guid.NewGuid();
+            while (true)
+            {
+                try
+                {
+                    await server.PostAsync(
+                        person.Cookie, $"/api/incidents/{incident}/notes", new { requestId, text = "note" });
+                    break;
+                }
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+                {
+                    unanswered.Add(requestId);
+                    if (await world.IsSavedAsync(requestId))
+                    {
+                        Interlocked.Increment(ref savedUnanswered);
+                    }
+                    server = world.Pick();
+                }
+            }
+            sent.Add(requestId);
+        }
         var writing = Task.WhenAll(people.Take(writers).Select(async person =>
         {
             for (var i = 0; i < notesEach; i++)
             {
-                var requestId = Guid.NewGuid();
-                while (true)
-                {
-                    try
-                    {
-                        await world.Pick().PostAsync(
-                            person.Cookie, $"/api/incidents/{incident}/notes", new { requestId, text = "note" });
-                        break;
-                    }
-                    catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
-                    {
-                        Interlocked.Increment(ref resent);
-                    }
-                }
-                sent.Add(requestId);
+                await WriteAsync(person, world.Pick());
                 await Task.Delay(Random.Shared.Next(50, 250));
             }
         }));
         await WaitUntilAsync(() => sent.Count >= writers * notesEach / 2);
+        // A save takes a few milliseconds, so a kill at any old moment interrupts nobody. This one lands in a burst.
+        var before = sent.Count;
+        var burst = Enumerable.Range(0, burstSize).Select(i => WriteAsync(people[i % writers], doomed)).ToList();
+        await WaitUntilAsync(() => sent.Count >= before + (burstSize / 10));
         doomed.Kill();
+        await Task.WhenAll(burst);
         await Task.Delay(1000);
         await world.StartServerAsync();
         await writing;
@@ -122,9 +138,9 @@ internal static class Scenarios
         var notes = saved.Skip(1).Select(e => e.RequestId).ToList();
         var lost = sent.Except(notes).Count();
         var twice = notes.Count - notes.Distinct().Count();
-        report.Line($"| {(catchUp ? "On" : "Off")} | {sent.Count} | {cuts} | {resent} | {lost} | {twice} | {missed} on {incomplete} of {watchers} screens | {wrong} |");
+        report.Line($"| {(catchUp ? "On" : "Off")} | {sent.Count} | {cuts} | {unanswered.Count}, {savedUnanswered} of them already saved | {lost} | {twice} | {missed} on {incomplete} of {watchers} screens | {wrong} |");
         report.Expect(lost == 0 && twice == 0, $"{lost} changes were lost and {twice} saved twice.");
-        report.Expect(resent > 0, "Killing the server interrupted nobody, so the run proves nothing about it.");
+        report.Expect(!unanswered.IsEmpty, "Killing the server interrupted nobody, so the run proves nothing about it.");
         report.Expect(wrong == 0, $"{wrong} events were shown twice or out of order.");
         report.Expect(catchUp == (missed == 0), catchUp
             ? $"{missed} updates were missed."
@@ -253,7 +269,7 @@ internal static class Scenarios
         var clock = Stopwatch.StartNew();
         while (!holds() && clock.Elapsed < TimeSpan.FromSeconds(40))
         {
-            await Task.Delay(20);
+            await Task.Delay(5);
         }
     }
 }
