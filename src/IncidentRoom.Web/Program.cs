@@ -2,7 +2,9 @@ using IncidentRoom.Core.Database;
 using IncidentRoom.Core.Incidents;
 using IncidentRoom.Web.Accounts;
 using IncidentRoom.Web.Incidents;
+using IncidentRoom.Web.Live;
 using IncidentRoom.Web.Security;
+using Microsoft.AspNetCore.Http.Connections;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +22,9 @@ var database = Required("ConnectionStrings:App");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
 builder.Services.AddSingleton<IncidentStore>();
 builder.Services.AddSingleton<Users>();
+builder.Services.AddSingleton<LiveFeed>();
+// Browsers only ask to join and leave, which takes a few hundred bytes.
+builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = 4096);
 builder.Services.AddProblemDetails();
 builder.Services.AddSecurity();
 // Nothing this API takes is larger.
@@ -47,6 +52,12 @@ app.UseRateLimiter();
 app.MapGet("/health/live", () => Results.Ok()).AllowAnonymous();
 app.MapSessionEndpoints();
 app.MapIncidentEndpoints();
+app.MapHub<LiveHub>(LiveHub.Path, options =>
+{
+    options.Transports = HttpTransportType.WebSockets;
+    // The cookie is only checked on connecting, so the connection ends when the cookie does.
+    options.CloseOnAuthenticationExpiration = true;
+});
 
 await app.RunAsync();
 return 0;

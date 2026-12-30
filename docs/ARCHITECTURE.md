@@ -1,6 +1,6 @@
 # Architecture
 
-Status: step 2 of 8 (see the plan below).
+Status: step 3 of 8 (see the plan below).
 
 ## What it is
 
@@ -48,7 +48,8 @@ A live message is only ever a shortcut. The numbered events in the database are 
 | Changes over HTTP, SignalR only for sending out | Normal status codes, retries and security checks | Two channels |
 | PostgreSQL NOTIFY between server copies | No Redis to run | Messages are small and can be lost, so catch-up also runs on a timer |
 | Two people editing the same thing: the second is told and shown the new value | Nobody's change disappears silently | One extra step for the second person |
-| Access is checked again when sending, not only when connecting | Someone removed from an incident stops getting updates while still connected | A check per send, kept cheap with a short cache |
+| Access is checked again when sending, not only when connecting | Someone removed from an incident stops getting updates while still connected | The members are read with the events, once per batch |
+| Each connection has its own queue, and is cut when it fills up | A phone on a bad network doesn't hold up the others | That phone reconnects and catches up |
 | The role is checked under the same lock as the change | Someone removed a moment ago can't slip one in | One more read per change |
 | Accounts are made by an operator command, with no sign-up page | Less to attack | Not self-service |
 | The app's database role can add events but not change or delete them | A mistake is corrected with a new event, so the record stays honest | The database owner still could |

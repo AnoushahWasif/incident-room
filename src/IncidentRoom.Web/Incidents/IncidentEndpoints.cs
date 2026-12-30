@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using IncidentRoom.Core.Incidents;
 using IncidentRoom.Web.Accounts;
+using IncidentRoom.Web.Live;
 using IncidentRoom.Web.Security;
 
 namespace IncidentRoom.Web.Incidents;
@@ -41,7 +42,7 @@ internal static class IncidentEndpoints
     }
 
     private static async Task<IResult> OpenAsync(
-        OpenRequest request, ClaimsPrincipal user, IncidentStore store, CancellationToken cancellationToken)
+        OpenRequest request, ClaimsPrincipal user, IncidentStore store, LiveFeed live, CancellationToken cancellationToken)
     {
         var title = request.Title?.Trim() ?? "";
         if (Missing(request.Id) is { } missing)
@@ -56,11 +57,12 @@ internal static class IncidentEndpoints
         {
             return Invalid("severity", "Pick a severity from 1 (worst) to 4.");
         }
-        return Answer(await store.OpenAsync(request.Id!.Value, user.Id(), title, request.Severity.Value, cancellationToken));
+        return Answer(request.Id!.Value, live, await store.OpenAsync(request.Id!.Value, user.Id(), title, request.Severity.Value, cancellationToken));
     }
 
     private static async Task<IResult> AddNoteAsync(
-        Guid id, NoteRequest request, ClaimsPrincipal user, IncidentStore store, CancellationToken cancellationToken)
+        Guid id, NoteRequest request, ClaimsPrincipal user, IncidentStore store, LiveFeed live,
+        CancellationToken cancellationToken)
     {
         var text = request.Text?.Trim().ReplaceLineEndings("\n") ?? "";
         if (Missing(request.RequestId) is { } missing)
@@ -71,16 +73,17 @@ internal static class IncidentEndpoints
         {
             return Invalid("text", $"Write a note of up to {MaxNote} characters.");
         }
-        return Answer(await store.AddNoteAsync(id, request.RequestId!.Value, user.Id(), text, cancellationToken));
+        return Answer(id, live, await store.AddNoteAsync(id, request.RequestId!.Value, user.Id(), text, cancellationToken));
     }
 
     private static async Task<IResult> CloseAsync(
-        Guid id, ChangeRequest request, ClaimsPrincipal user, IncidentStore store, CancellationToken cancellationToken) =>
+        Guid id, ChangeRequest request, ClaimsPrincipal user, IncidentStore store, LiveFeed live,
+        CancellationToken cancellationToken) =>
         Missing(request.RequestId)
-            ?? Answer(await store.CloseAsync(id, request.RequestId!.Value, user.Id(), cancellationToken));
+            ?? Answer(id, live, await store.CloseAsync(id, request.RequestId!.Value, user.Id(), cancellationToken));
 
     private static async Task<IResult> SetMemberAsync(
-        Guid id, MemberRequest request, ClaimsPrincipal user, IncidentStore store, Users users,
+        Guid id, MemberRequest request, ClaimsPrincipal user, IncidentStore store, LiveFeed live, Users users,
         CancellationToken cancellationToken)
     {
         if (Missing(request.RequestId) is { } missing)
@@ -96,20 +99,30 @@ internal static class IncidentEndpoints
         var userId = email.Length is > 0 and <= 320 && !email.Any(char.IsControl)
             ? await users.FindAsync(email, cancellationToken) ?? Guid.Empty
             : Guid.Empty;
-        return Answer(await store.SetMemberAsync(
+        return Answer(id, live, await store.SetMemberAsync(
             id, request.RequestId!.Value, user.Id(), userId, request.Role, cancellationToken));
     }
 
     private static async Task<IResult> RemoveMemberAsync(
-        Guid id, Guid userId, ChangeRequest request, ClaimsPrincipal user, IncidentStore store,
+        Guid id, Guid userId, ChangeRequest request, ClaimsPrincipal user, IncidentStore store, LiveFeed live,
         CancellationToken cancellationToken) =>
         Missing(request.RequestId)
-            ?? Answer(await store.RemoveMemberAsync(id, request.RequestId!.Value, user.Id(), userId, cancellationToken));
+            ?? Answer(id, live, await store.RemoveMemberAsync(id, request.RequestId!.Value, user.Id(), userId, cancellationToken));
 
     private static IResult? Missing(Guid? requestId) =>
         requestId is null || requestId == Guid.Empty
             ? Invalid("requestId", "Send an id you made up for this change, and the same one if you send it again.")
             : null;
+
+    private static IResult Answer(Guid incidentId, LiveFeed live, ChangeResult result)
+    {
+        // For a repeat too: the first try may have been saved just before the server that got it went down.
+        if (result.Saved is not null)
+        {
+            live.Changed(incidentId);
+        }
+        return Answer(result);
+    }
 
     private static IResult Answer(ChangeResult result) => result.Outcome switch
     {

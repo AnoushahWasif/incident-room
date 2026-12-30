@@ -45,6 +45,9 @@ internal static class SessionEndpoints
     /// <summary>The signed-in person. Never taken from the request body.</summary>
     public static Guid Id(this ClaimsPrincipal user) =>
         Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    public static int SessionVersion(this ClaimsPrincipal user) =>
+        int.Parse(user.FindFirstValue(SecuritySetup.VersionClaim)!, CultureInfo.InvariantCulture);
 }
 
 internal sealed record SignInRequest(string? Email, string? Password);

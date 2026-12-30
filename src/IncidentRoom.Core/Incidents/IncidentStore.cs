@@ -191,6 +191,48 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         return events;
     }
 
+    /// <summary>
+    /// New events together with who may see them, from the same moment. Null if there is no such incident.
+    /// </summary>
+    /// <param name="after">Null reads no events, only the number of the newest.</param>
+    public async Task<LiveSlice?> LiveSliceAsync(
+        Guid incidentId, int? after, int limit, CancellationToken cancellationToken)
+    {
+        await using var connection = await db.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        if (await ScalarAsync(connection, transaction,
+            "SELECT last_event FROM incidents WHERE id = $1", cancellationToken, incidentId) is not int lastEvent)
+        {
+            return null;
+        }
+        var events = new List<IncidentEvent>();
+        if (after < lastEvent)
+        {
+            await using var command = new NpgsqlCommand(
+                $"SELECT {Columns} FROM incident_events WHERE incident_id = $1 AND number > $2 ORDER BY number LIMIT $3",
+                connection, transaction);
+            Add(command, incidentId, after.Value, limit);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                events.Add(ReadEvent(reader));
+            }
+        }
+        var sessionVersions = new Dictionary<Guid, int>();
+        await using (var command = new NpgsqlCommand(
+            "SELECT u.id, u.session_version FROM incident_members m JOIN users u ON u.id = m.user_id " +
+            "WHERE m.incident_id = $1 AND u.disabled_at IS NULL", connection, transaction))
+        {
+            Add(command, incidentId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                sessionVersions[reader.GetGuid(0)] = reader.GetInt32(1);
+            }
+        }
+        return new LiveSlice(lastEvent, events, sessionVersions);
+    }
+
     private async Task<ChangeResult> ChangeAsync(
         Guid incidentId, EventDraft draft, string neededRole, Apply? apply, CancellationToken cancellationToken)
     {

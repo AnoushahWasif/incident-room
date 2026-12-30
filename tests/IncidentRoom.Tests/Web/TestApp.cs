@@ -43,6 +43,14 @@ public sealed class TestApp(TestDatabase db) : WebApplicationFactory<Program>
     public async Task<Guid> AddUserAsync(string name) =>
         (await Services.GetRequiredService<Users>().CreateAsync(EmailOf(name), name, Password, Ct))!.Value;
 
+    /// <summary>The session cookie of someone who just signed in, for a live connection.</summary>
+    public async Task<string> CookieAsync(string name)
+    {
+        using var browser = Browser();
+        using var response = await SignInAsync(browser, name, Password);
+        return Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
+    }
+
     public async Task<HttpClient> SignedInAsync(string name)
     {
         var browser = Browser();

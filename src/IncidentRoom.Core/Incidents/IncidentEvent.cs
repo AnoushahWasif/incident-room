@@ -49,4 +49,9 @@ public sealed record IncidentSummary(
 
 public sealed record IncidentMember(Guid UserId, string Name, string Email, string Role);
 
+/// <summary>What there is to send, and to whom, at one moment.</summary>
+/// <param name="SessionVersions">Everyone on the incident who can sign in, with the session version that counts.</param>
+public sealed record LiveSlice(
+    int LastEvent, IReadOnlyList<IncidentEvent> Events, IReadOnlyDictionary<Guid, int> SessionVersions);
+
 public sealed record IncidentDetails(IncidentSummary Incident, IReadOnlyList<IncidentMember> Members);
