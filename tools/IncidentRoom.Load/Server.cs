@@ -49,8 +49,7 @@ internal sealed class Server : IAsyncDisposable
             {
                 var address = new Uri(line[(at + Listening.Length)..].Trim());
                 // Keep reading, or the server would stop once the pipe is full.
-                process.OutputDataReceived += (_, _) => { };
-                process.BeginOutputReadLine();
+                _ = process.StandardOutput.ReadToEndAsync();
                 return new Server(process, address);
             }
         }
