@@ -3,6 +3,9 @@
     <Project Path="src/IncidentRoom.Core/IncidentRoom.Core.csproj" />
     <Project Path="src/IncidentRoom.Web/IncidentRoom.Web.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/IncidentRoom.Load/IncidentRoom.Load.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/IncidentRoom.Tests/IncidentRoom.Tests.csproj" />
   </Folder>
