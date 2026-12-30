@@ -12,6 +12,7 @@ namespace IncidentRoom.Core.Incidents;
 public sealed class IncidentStore(NpgsqlDataSource db)
 {
     public const int MaxPage = 500;
+    private readonly Queues _queues = new();
     private const string Columns = "incident_id, number, request_id, author_id, kind, data::text, at";
     private const string SummaryColumns = "i.id, i.title, i.severity, i.status, i.last_event, i.opened_at, m.role";
 
@@ -29,7 +30,12 @@ public sealed class IncidentStore(NpgsqlDataSource db)
     /// Opens an incident with its author as lead. The caller picks the id, which doubles as the request id, so
     /// sending it twice opens one incident.
     /// </summary>
-    public async Task<ChangeResult> OpenAsync(
+    public Task<ChangeResult> OpenAsync(
+        Guid incidentId, Guid authorId, string title, short severity, CancellationToken cancellationToken) =>
+        _queues.InTurnAsync(
+            incidentId, () => OpenNowAsync(incidentId, authorId, title, severity, cancellationToken), cancellationToken);
+
+    private async Task<ChangeResult> OpenNowAsync(
         Guid incidentId, Guid authorId, string title, short severity, CancellationToken cancellationToken)
     {
         await using var connection = await db.OpenConnectionAsync(cancellationToken);
@@ -364,13 +370,14 @@ public sealed class IncidentStore(NpgsqlDataSource db)
         return new LiveSlice(lastEvent, events, sessionVersions);
     }
 
-    private async Task<ChangeResult> ChangeAsync(
-        Guid incidentId, EventDraft draft, string neededRole, Apply? apply, CancellationToken cancellationToken)
-    {
-        await using var connection = await db.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        return await SaveAsync(connection, transaction, incidentId, draft, neededRole, apply, cancellationToken);
-    }
+    private Task<ChangeResult> ChangeAsync(
+        Guid incidentId, EventDraft draft, string neededRole, Apply? apply, CancellationToken cancellationToken) =>
+        _queues.InTurnAsync(incidentId, async () =>
+        {
+            await using var connection = await db.OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            return await SaveAsync(connection, transaction, incidentId, draft, neededRole, apply, cancellationToken);
+        }, cancellationToken);
 
     /// <param name="neededRole">Null only for opening an incident, which anyone may do.</param>
     private static async Task<ChangeResult> SaveAsync(

@@ -16,7 +16,7 @@ internal sealed class World(string program, string database) : IAsyncDisposable
 
     public IReadOnlyList<Person> People { get; private set; } = [];
 
-    public IncidentStore Store => new(Db);
+    public IncidentStore Store => field ??= new IncidentStore(Db);
 
     public async Task<Server> StartServerAsync()
     {
